@@ -22,6 +22,21 @@
   // While the bot plays, only the bot moves the aim: the game's pointer handler would otherwise
   // drag it towards a mouse that merely passes over the window.
   const driving = () => config.autoAim && !window.__kdrPaused;
+  // King of Kings is a person's own contest: the bot reads, and touches nothing.
+  const isRace = () => !!(window.__kdr?.race || window.__kdr?.view?.attempt);
+  const raceView = () => {
+    const view = window.__kdr?.view;
+    return view?.attempt && ['running', 'down'].includes(view.sim?.state) ? view : null;
+  };
+  // The second test covers a bot started in the middle of a race, before the hook has seen it.
+  const racing = () => !!(raceView() || document.querySelector('.gc') && [...document.querySelectorAll('.hud-pause, [data-act=resume]')].some(e => e.offsetParent));
+  // Hands the game loop back exactly as the game made it.
+  const release = loop => {
+    if (!loop?.kdrDriver) return;
+    loop.cancel(loop.frame);
+    Object.assign(loop, { step: loop.kdrStep, speed: loop.kdrSpeed, request: loop.kdrRequest, cancel: loop.kdrCancel, kdrDriver: null });
+    if (loop.running) loop.frame = loop.request(loop.tick);
+  };
   const lockAim = sim => {
     if (sim.kdrLocked) return;
     const setAim = sim.setAim.bind(sim);
@@ -43,6 +58,8 @@
   };
 
   const attachLoop = (bot, loop) => {
+    loop.kdrRequest ??= loop.request;
+    loop.kdrCancel ??= loop.cancel;
     // requestAnimationFrame stops while the window is minimized; drive the game loop with timers instead.
     loop.cancel(loop.frame);
     loop.request = tick => setTimeout(() => tick(performance.now()), 16);
@@ -52,20 +69,22 @@
     loop.kdrSpeed ??= loop.speed;
     let nextAct = 0, last = null;
     loop.step = dt => {
+      if (isRace()) return loop.kdrStep(dt);
       const sim = bot.view.sim;
       if (sim !== last) { last = sim; nextAct = 0; }
       lockAim(sim);
       if (driving() && sim.state === 'running' && sim.time >= nextAct) { nextAct = sim.time + 0.1; act(bot, sim); }
       return loop.kdrStep(dt);
     };
-    loop.speed = () => config.gameSpeed > 1 && !window.__kdrPaused ? config.gameSpeed : loop.kdrSpeed();
+    loop.speed = () => config.gameSpeed > 1 && !window.__kdrPaused && !isRace() ? config.gameSpeed : loop.kdrSpeed();
     if (loop.running) loop.frame = loop.request(loop.tick);
     loop.kdrDriver = stat;
   };
 
   window.__kdrTimer = setInterval(() => {
     const bot = window.__kdr;
-    if (!bot || bot.race) return; // never play race / leaderboard modes
+    if (!bot) return;
+    if (isRace()) return release(bot.view?.loop); // never play race / leaderboard modes
     // 'School awakened' and rank-up scenes freeze the siege until clicked.
     if (driving()) document.querySelector('.rank-cer:not(.is-going)')?.click();
     // Losing window focus pauses the game; a running bot resumes it.
@@ -354,7 +373,60 @@
     } catch { return null; }
   };
 
+  // Gifts of the Gods: which of the offered cards to take. Higher is better.
+  const GIFTS = {
+    might: [8, '傷害直接提高'], haste: [8, '出手更快，清怪更多'], burst: [8.5, '爆炸帶走成群敵人'], bones: [8.5, '飛行骷髏貫穿整排敵人'],
+    headsman: [7.5, '殺菁英順便清掉周圍'], thirst: [7.5, '擊殺越多回血越多'], reach: [7, '一次打到更多敵人'], crits: [6.5, '提高平均傷害'],
+    hex: [6.5, '殘血敵人直接死亡'], vigor: [5.5, '生命上限增加，撐更久'], bulwark: [5, '受傷減少，撐更久'], renewal: [5, '持續回血'],
+    tribute: [5, '每次擊殺骷髏更多'], sack: [4, '多一個自動攻擊'], rage: [3.5, '要殘血才有高傷害'], glass: [3, '傷害高但生命減半'],
+  };
+  const SURVIVAL = ['thirst', 'vigor', 'bulwark', 'renewal'];
+  const raceHint = () => {
+    const view = raceView(), gifts = view?.attempt?.gifts, offer = gifts?.offer;
+    if (!offer) return null;
+    const health = view.sim.hp / view.sim.build.hp, low = health < 0.5;
+    const best = offer.cards.map((card, i) => {
+      let [value, why] = GIFTS[card.id] ?? [0, '沒有資料的新卡'];
+      if (card.id === 'tribute' && offer.index < 4) value = 8; // early skull bonus counts for the whole run
+      if (card.rank > 1) value += 0.5;
+      if (low && SURVIVAL.includes(card.id)) { value += 4; why = `血量偏低，${why}`; }
+      if (low && card.id === 'glass') value -= 3;
+      const name = document.querySelector(`.gc-card[data-pick="${i}"] .gc-name`)?.textContent || card.id;
+      return { i, value, why, name, rank: card.rank };
+    }).filter(x => !offer.taken.includes(x.i)).sort((a, b) => b.value - a.value)[0];
+    if (!best) return null;
+    return {
+      key: `${offer.index}:${offer.cards.map(c => c.id)}:${offer.taken}`,
+      text: `建議第 ${best.i + 1} 張「${best.name}」（第 ${best.rank} 級，血量 ${Math.round(health * 100)}%）：${best.why}`,
+    };
+  };
+
+  // While the bot is running or paused, the ways into a race are closed so the two cannot mix.
+  // The block lapses by itself a few seconds after the bot stops renewing it, so a dead bot locks nothing.
+  const RACE_DOORS = '[data-act=race], [data-act=race-go], [data-act=race-end-again]';
+  const notice = () => {
+    const box = document.getElementById('kdr-notice') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'kdr-notice' }));
+    box.textContent = 'KDRBot 執行中：要打王中之王，請先按判斷視窗的「停止」';
+    box.style.cssText = 'position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:2147483647;max-width:80%;padding:12px 18px;background:#17141a;color:#f2c75c;border:2px solid #f2c75c;border-radius:6px;font:bold 18px sans-serif;text-align:center;pointer-events:none';
+    clearTimeout(window.__kdrNoticeTimer);
+    window.__kdrNoticeTimer = setTimeout(() => box.remove(), 4000);
+  };
+  const DOOR_EVENTS = ['pointerdown', 'pointerup', 'click'];
+  if (window.__kdrDoor) for (const type of DOOR_EVENTS) window.removeEventListener(type, window.__kdrDoor, true);
+  window.__kdrDoor = event => {
+    if (!(Date.now() < window.__kdrBlockRace) || !event.target.closest?.(RACE_DOORS)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    notice();
+  };
+  for (const type of DOOR_EVENTS) window.addEventListener(type, window.__kdrDoor, true);
+
   window.__kdrApi = {
+    race: block => {
+      window.__kdrBlockRace = block ? Date.now() + 3000 : 0;
+      return { racing: racing(), hint: raceHint() };
+    },
+    racing,
     // Everything that costs nothing or improves the loadout. Runs only between sieges.
     lesson,
     prepare() {
@@ -382,5 +454,10 @@
       };
     },
   };
+  // Nothing that changes the game or the save runs during a race.
+  for (const name of ['prepare', 'spend', 'claim', 'kingdomNext', 'buyKingdom', 'setStage']) {
+    const run = window.__kdrApi[name];
+    window.__kdrApi[name] = (...args) => { if (racing()) throw new Error('race'); return run(...args); };
+  }
   return true;
 })

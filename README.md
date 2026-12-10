@@ -1,5 +1,7 @@
 # KDRBot
 
+<img src="build/icon.png" width="96" alt="KDRBot icon">
+
 **King Dies Rich** 自動遊玩 bot（Steam 版）／An auto player for **King Dies Rich** (Steam version).
 
 Created by QQ7 ❤️
@@ -37,6 +39,7 @@ Created by QQ7 ❤️
 | 領獎   | 離線金幣、寶庫、金幣堆、周目禮物、信件、名人堂碎片                       |
 | 選關   | 每關取樣後刷金幣/分鐘最高的；每 6 場推最高關；龍之側廳                   |
 | 教學   | 讀遊戲自己的教學步驟並照做                                   |
+| 王中之王 | 不代打；bot 執行或暫停中擋下入口並提醒，按停止後自己打，「眾神之禮」時在判斷視窗建議一張卡 |
 
 ### 設定檔
 改完重啟 bot 生效。`config.json` 必須放在 `KDRBot.exe` 旁邊，直接編輯即可。王國順序已內建；要修改，就把本儲存庫的 `kingdom-order.json` 放到旁邊再改。
@@ -69,7 +72,7 @@ priority 預設：marauder 100、shaman 90、ghoul 80、spitter 70、sporecap 60
 ### 注意
 - 遊戲執行時本機 `127.0.0.1:9222` 開著除錯埠，本機其他程式也能控制遊戲。
 - 每次啟動備份存檔到 `backup\`。
-- 不支援「王中之王」模式（每週競賽），也不進入排行榜／聯賽。加速會讓進度快於遊玩時數，之後參加聯賽可能被標記。
+- 「王中之王」（每週競賽）不代打：由你自己進場和操作，bot 在執行或暫停中會擋下王中之王入口並提示先按「停止」；偵測到比賽後停手，只在「眾神之禮」出現時於判斷視窗建議一張卡。外掛工具仍可能違反遊戲或聯賽條款。加速會讓進度快於遊玩時數，之後參加聯賽可能被標記。
 - 遊戲改版可能讓 bot 失效。
 
 ## English
@@ -103,6 +106,7 @@ To build it yourself (Node.js 22 or newer): `.\build.ps1`
 | Rewards | Offline gold, vault, gold piles, circle gift, letters, Hall of Fame shards |
 | Stages | Samples each stage, farms the best gold per minute, pushes the highest every 6th siege; dragon hall |
 | Tutorial | Reads the game's own tutorial step and follows it |
+| King of Kings | Not played by the bot; the entry is blocked with a reminder while it runs or is paused. Press stop and play yourself; at "Gifts of the Gods" the window suggests a card |
 
 ### Settings files
 Restart the bot to apply changes. `config.json` must sit beside `KDRBot.exe`; edit it directly. The kingdom order is built in; to change it, put `kingdom-order.json` from this repository beside the exe and edit it.
@@ -135,5 +139,5 @@ Default priority: marauder 100, shaman 90, ghoul 80, spitter 70, sporecap 60, ho
 ### Notes
 - While the game runs, a debug port is open on `127.0.0.1:9222`; other local programs could control the game.
 - Your save is backed up to `backup\` on every start.
-- The King of Kings mode (weekly race) is not supported, and the bot never enters leaderboards or leagues. Speeding up makes progress outrun play time, which may get you flagged in a league later.
+- The bot does not play King of Kings (weekly race): you enter and play it (while the bot is running or paused the entry is blocked with a reminder to press stop first), the bot stops acting and only suggests a card in its window when "Gifts of the Gods" appears. An outside tool may still break the game or league terms. Speeding up makes progress outrun play time, which may get you flagged in a league later.
 - A game update may break the bot.

@@ -9,7 +9,7 @@ import { installHook } from './hook.mjs';
 import { startPanel, openWindow } from './panel.mjs';
 import { chooseStage, shouldRetreat } from './strategy.mjs';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 const here = import.meta.dirname;
 const path = name => join(here, name);
 if (process.argv.includes('--help') || process.argv.includes('--version')) {
@@ -77,9 +77,11 @@ writeFileSync(path('bot.pid'), String(process.pid));
 let tutorial = null;
 // Chosen with the buttons of the window: run, pause or stop. Paused and stopped hand the game to the player.
 let mode = 'run';
+let racing = false, hinted = '';
 const halted = () => mode !== 'run' || existsSync(path('stop'));
 const control = action => {
   if (action === 'quit') { writeFileSync(path('stop'), ''); return log('結束 bot'); }
+  if (action === 'run' && racing) return log('王中之王進行中，bot 不接手');
   if (action === mode) return;
   mode = action;
   log({ run: '開始自動遊玩', pause: '暫停', stop: '停止（可手動遊玩）' }[action]);
@@ -117,7 +119,7 @@ for (const signal of ['SIGINT', 'SIGHUP', 'SIGBREAK']) {
 
 const api = (call) => game.evaluate(`__kdrApi.${call}`);
 const click = selector => game.evaluate(
-  `(()=>{const e=[...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>e.offsetParent&&!e.disabled);e?.click();return !!e})()`);
+  `(()=>{if(window.__kdrApi?.racing())return false;const e=[...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>e.offsetParent&&!e.disabled);e?.click();return !!e})()`);
 // Tells the in-page driver whether it may act; resolves once the game page knows.
 const applyMode = () => game.evaluate(`window.__kdrPaused = ${mode !== 'run'}`);
 const inBattle = () => game.evaluate(`!!document.querySelector('.hud-pause')?.offsetParent`);
@@ -126,6 +128,24 @@ const captured = () => game.evaluate(`!!window.__kdr`);
 // A royal chest offers a choice of reward; the first one is taken.
 const DISMISS = ['letter-take', 'chest-pick', 'result-continue', 'close-results', 'cards-continue', 'close-cards', 'close-card', 'close-modal']
   .map(act => `[data-act=${act}]`).concat('.cw-comic-skip').join(',');
+
+// King of Kings: stop everything and only name the card to take, in this window.
+async function watchRace() {
+  try {
+    const now = await api(`race(${mode !== 'stop'})`);
+    if (now.racing !== racing) {
+      racing = now.racing;
+      if (racing) { mode = 'stop'; activity = '王中之王：只提示選卡'; log('偵測到王中之王：bot 停手，只在「眾神之禮」提示'); }
+      else { activity = '已停止'; log('王中之王結束，按開始恢復自動遊玩'); }
+      await applyMode(); // the in-page driver lets go at once, not on the main loop's next round
+      // Normal focus behaviour (a pause when the window is left) stays with the player during a race.
+      await game.send('Emulation.setFocusEmulationEnabled', { enabled: !racing });
+    }
+    if (racing && now.hint && now.hint.key !== hinted) { activity = now.hint.text; log(now.hint.text); }
+    hinted = now.hint?.key ?? '';
+  } catch { /* page busy or reloading */ }
+  setTimeout(watchRace, 300);
+}
 
 // Evidence for an unexpected screen: its buttons and a picture, kept in logs\.
 async function reportStuck() {
@@ -259,13 +279,14 @@ async function siege(step) {
 }
 
 log(`KDRBot ${VERSION} 啟動 - Created by QQ7 ❤️`);
+await watchRace();
 if (await inBattle()) await endSiege();
 while (!existsSync(path('stop'))) {
   // One failed round must not end an unattended session.
   try {
     await applyMode();
     if (mode !== 'run') {
-      activity = mode === 'pause' ? '已暫停' : '已停止';
+      if (!racing) activity = mode === 'pause' ? '已暫停' : '已停止';
       await sleep(500);
       continue;
     }
