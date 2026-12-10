@@ -4,13 +4,17 @@
   const stat = window.__kdrStat = { aims: 0, priority: 0, throws: 0, resumes: 0, errors: 0, lastError: '' };
   const onField = e => e.x >= 0 && e.x <= 960 && e.y >= 0 && e.y <= 540;
 
-  // Monster traits first; bosses and everything else keep the game's own aim (candles, boss parts, clusters).
+  // Monster traits first; everything else keeps the game's own aim (candles, boss parts, clusters).
+  // With a boss on the field only the listed mechanic monsters may take the aim away from it.
+  const BOSS_PRIORITY = config.bossPriority ?? ['gargoyle', 'candle_bearer', 'marauder'];
   const priorityTarget = sim => {
-    if (sim.enemies.some(e => !e.dead && e.boss)) return null;
+    const boss = sim.enemies.some(e => !e.dead && e.boss);
     let best = null, bestScore = 0;
     for (const e of sim.enemies) {
       const weight = config.priority[e.kind];
-      if (!weight || e.dead || !onField(e) || !sim.reachable(e)) continue;
+      if (!weight || e.dead || (boss && !BOSS_PRIORITY.includes(e.kind)) || !onField(e) || !sim.reachable(e)) continue;
+      // A gargoyle is worth leaving the others for only while it draws back: a hit then stops the dive.
+      if (e.kind === 'gargoyle' && sim.hallFight?.flock?.members?.get(e)?.mode !== 'tell') continue;
       if (e.kind === 'marauder' && sim.hp < sim.build.hp * config.chaseMinHealth) continue;
       if (e.kind === 'spitter' && !e.attack) continue; // hit early and it hides
       const score = weight - Math.hypot(e.x - sim.king.x, e.y - sim.king.y) / 20;
@@ -166,19 +170,63 @@
     }
   };
 
+  // The score with a normal gem (or nothing) put in one hole, leaving the save as it was.
+  const withGem = (state, socket, gem) => {
+    const trial = Array.isArray(state.throne) ? [...state.throne] : [];
+    trial[socket] = gem && typeof trial.find(Boolean) === 'string' ? gem.id : gem;
+    return trial;
+  };
+
+  // Gold holes take a legendary gem or a normal one. Every round the two are weighed again, so a better
+  // find replaces what is there. A legendary whose effect the power rating cannot see counts above a
+  // normal gem and below any legendary it can see.
+  const legendGems = log => {
+    const m = model();
+    for (let socket = 0; socket < (m.getThrone().gold ?? 0); socket++) {
+      const state = m.state, throne = state.throne, legends = state.royal.legendGems;
+      const set = m.getThrone().legend ?? [];
+      const rate = (legend, gem) => {
+        const trial = Array.from({ length: m.getThrone().gold }, (_, i) => (i === socket ? legend : set[i]) ?? null);
+        state.royal.legendGems = trial;
+        state.throne = withGem(state, socket, gem);
+        try { return score(); } finally { state.royal.legendGems = legends; state.throne = throne; }
+      };
+      let options;
+      try {
+        const empty = rate(null, null);
+        const own = Array.isArray(throne) ? throne[socket] : null;
+        const kept = typeof own === 'string' ? state.gems.find(g => g.id === own) : own;
+        const normal = [kept, ...state.gems].filter(Boolean).reduce((best, gem) => Math.max(best, rate(null, gem)), empty);
+        options = [{ id: null, tier: 1, value: normal }];
+        for (const entry of m.getEconomy().catalog.filter(c => c.kind === 'gem' && c.found && (c.id === set[socket] || !set.includes(c.id)))) {
+          const value = rate(entry.id, null);
+          if (value <= empty + 1e-9) options.push({ id: entry.id, tier: 2, value: entry.factor ?? 1 });
+          else options.push({ id: entry.id, tier: value > normal ? 3 : 0, value });
+        }
+      } catch { continue; /* a gem the game cannot rate: leave the hole alone */ }
+      const now = options.find(o => o.id === (set[socket] ?? null));
+      const best = options.reduce((a, b) => (b.tier - a.tier || b.value - a.value) > 0 ? b : a);
+      // Only a real gain moves a gem, or two near equals would swap every round.
+      if (now && (best.tier < now.tier || (best.tier === now.tier && best.value <= now.value + 0.002))) continue;
+      if (best.id) {
+        if (m.setLegendGem(socket, best.id).ok) log.push(`王座金孔鑲入傳奇寶石 ${best.id}`);
+      } else if (set[socket] && m.takeLegendGem(socket).ok) log.push(`王座金孔取下傳奇寶石 ${set[socket]}，一般寶石較強`);
+    }
+  };
+
   const gems = log => {
     const m = model();
     const combined = m.combineAllGems();
     if (combined.ok && combined.combined) log.push(`合成寶石 x${combined.combined}`);
+    legendGems(log);
     const open = m.getThrone().open;
     for (let socket = 0; socket < open; socket++) {
+      if (m.getThrone().legend?.[socket]) continue; // its normal-gem list shows the hole as empty
       let best = null, bestScore = score() + 0.002;
       const empty = !m.getThrone().sockets[socket];
       for (const gem of [...m.state.gems].sort((a, b) => b.tier - a.tier)) {
         const state = m.state, kept = state.throne;
-        const trial = Array.isArray(kept) ? [...kept] : [];
-        trial[socket] = typeof trial.find(Boolean) === 'string' ? gem.id : gem;
-        state.throne = trial;
+        state.throne = withGem(state, socket, gem);
         let value = -Infinity;
         try { value = score(); } catch { /* unusable gem */ } finally { state.throne = kept; }
         if (value > bestScore) { best = gem; bestScore = value; }
@@ -338,14 +386,6 @@
         if (result?.ok) log.push(`收取名人堂碎片 +${result.shards}`);
       },
       周目禮物() { if (m.getEconomy().circleGift?.shards > 0 && m.openCircleGift().ok) log.push('打開周目禮物'); },
-      傳奇寶石() {
-        for (let socket = 0; socket < (m.getThrone().gold ?? 0); socket++) {
-          const set = m.getThrone().legend;
-          if (set[socket]) continue;
-          const gem = m.getEconomy().catalog.find(c => c.kind === 'gem' && c.found && !set.includes(c.id));
-          if (gem && m.setLegendGem(socket, gem.id).ok) log.push(`王座金孔鑲入傳奇寶石 ${gem.id}`);
-        }
-      },
       外觀() {
         // Only a newly unlocked one is put on, so a manual choice is left alone.
         const seen = JSON.parse(localStorage.getItem('kdrbot-looks') || '{}');
@@ -429,6 +469,8 @@
     racing,
     // Everything that costs nothing or improves the loadout. Runs only between sieges.
     lesson,
+    // Hoard things obtained (or ranked up) since the Hoard was last looked at.
+    unseen: () => Object.entries(model().state.hoard ?? {}).filter(([id, rank]) => (model().state.hoardShown ?? {})[id] !== rank).map(([id]) => id),
     prepare() {
       const log = [];
       claim(log); gems(log); extras(log); equipBest(log); buyMarket(log); equipBest(log); sellJunk(log);

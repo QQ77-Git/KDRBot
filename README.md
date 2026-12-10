@@ -33,7 +33,7 @@ Created by QQ7 ❤️
 | ---- | ----------------------------------------------- |
 | 戰鬥   | 自動瞄準與投擲，加上怪物優先順序；自動遊玩時滑鼠不影響瞄準                   |
 | 王國升級 | 照 `kingdom-order.json` 的固定順序                    |
-| 裝備   | 依傷害（權重 2 倍）、堅韌、金幣加成換裝；鍛造、賭裝（最弱部位優先）、販賣；珍藏殿鍛造與升階 |
+| 裝備   | 依傷害（權重 2 倍）、堅韌、金幣加成換裝；鍛造、賭裝（最弱部位優先）、販賣；珍藏殿鍛造與升階，拿到新傳奇會進珍藏殿看一次 |
 | 市場   | 評分提升 3% 以上，且每金幣傷害達下一級 Royal Armament 的一半才買      |
 | 寶石   | 合成、鑲王座、傳奇王座寶石、賣備用寶石                             |
 | 領獎   | 離線金幣、寶庫、金幣堆、周目禮物、信件、名人堂碎片                       |
@@ -50,7 +50,8 @@ Created by QQ7 ❤️
 | ---------------- | ------------------- | --------------------------------------- |
 | autoAim          | true                | 自動戰鬥。false = 自己打，bot 只管養成與開場            |
 | gameSpeed        | 1                   | 遊戲速度倍率，大於 1 才會加速。加速可能被檢測（聯賽可能標記）        |
-| priority         | 見下方                 | 優先攻擊的怪物，數字越大越優先；刪掉的怪物不特別處理。首領出現時不套用優先順序 |
+| priority         | 見下方                 | 優先攻擊的怪物，數字越大越優先；刪掉的怪物不特別處理。石像鬼（gargoyle）只在俯衝蓄力時打 |
+| bossPriority | ["gargoyle", "candle_bearer", "marauder"] | 首領在場時仍照 `priority` 追打的怪物 |
 | chaseMinHealth   | 0.5                 | 生命低於此比例時不追劫掠者（marauder）                 |
 | minSiegeMinutes  | 6                   | 一場至少打幾分鐘才考慮撤退                           |
 | maxSiegeMinutes  | 25                  | 一場最多幾分鐘                                 |
@@ -65,7 +66,7 @@ Created by QQ7 ❤️
 | panel.port       | 8765                | 判斷視窗的本機連接埠                              |
 | panel.open       | true                | 啟動時自動開視窗                                |
 
-priority 預設：marauder 100、shaman 90、ghoul 80、spitter 70、sporecap 60、hornet 30。
+priority 預設：gargoyle 105、marauder 100、candle_bearer 95、shaman 90、ghoul 80、spitter 70、sporecap 60、hornet 30。
 
 **`kingdom-order.json`**：王國購買順序。每項是 `節點代號:目標等級`，例如 `"m2:4"` 表示把 m2 升到 4 級。由前往後買，錢不夠就存；清單買完後改買最便宜的。
 
@@ -100,7 +101,7 @@ To build it yourself (Node.js 22 or newer): `.\build.ps1`
 | --- | --- |
 | Combat | Automatic aiming and throwing plus monster priorities; your mouse does not move the aim while the bot plays |
 | Kingdom | Fixed purchase order from `kingdom-order.json` |
-| Gear | Equips by damage (weighted twice), toughness and gold bonus; forges, gambles for the weakest slot first, sells; forges and ranks up Hoard items |
+| Gear | Equips by damage (weighted twice), toughness and gold bonus; forges, gambles for the weakest slot first, sells; forges and ranks up Hoard items, visits the Hoard after getting a new one |
 | Market | Buys at 3% or better, if damage per gold is at least half that of the next Royal Armament level |
 | Gems | Merging, throne sockets, legendary throne gems, selling spares |
 | Rewards | Offline gold, vault, gold piles, circle gift, letters, Hall of Fame shards |
@@ -117,7 +118,8 @@ Restart the bot to apply changes. `config.json` must sit beside `KDRBot.exe`; ed
 | --- | --- | --- |
 | autoAim | true | Fight automatically. false = you fight, the bot only manages progress |
 | gameSpeed | 1 | Game speed multiplier; only values above 1 speed up. Speeding up may be detected (a league may flag you) |
-| priority | see below | Monsters to attack first, higher wins; removed ones get no special handling. Priorities are not applied while a boss is on the field |
+| priority | see below | Monsters to attack first, higher wins; removed ones get no special handling. A gargoyle is attacked only while it draws back to dive |
+| bossPriority | ["gargoyle", "candle_bearer", "marauder"] | Monsters from `priority` still attacked while a boss is on the field |
 | chaseMinHealth | 0.5 | Do not chase the marauder below this share of health |
 | minSiegeMinutes | 6 | Earliest minute a siege may be abandoned |
 | maxSiegeMinutes | 25 | Longest siege |
@@ -132,7 +134,7 @@ Restart the bot to apply changes. `config.json` must sit beside `KDRBot.exe`; ed
 | panel.port | 8765 | Local port of the window |
 | panel.open | true | Open the window on start |
 
-Default priority: marauder 100, shaman 90, ghoul 80, spitter 70, sporecap 60, hornet 30.
+Default priority: gargoyle 105, marauder 100, candle_bearer 95, shaman 90, ghoul 80, spitter 70, sporecap 60, hornet 30.
 
 **`kingdom-order.json`**: Kingdom purchase order. Each entry is `node:target level`, so `"m2:4"` raises m2 to level 4. Bought front to back, saving up when short; after the list the cheapest node is bought.
 

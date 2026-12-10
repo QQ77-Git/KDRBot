@@ -9,7 +9,7 @@ import { installHook } from './hook.mjs';
 import { startPanel, openWindow } from './panel.mjs';
 import { chooseStage, shouldRetreat } from './strategy.mjs';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 const here = import.meta.dirname;
 const path = name => join(here, name);
 if (process.argv.includes('--help') || process.argv.includes('--version')) {
@@ -206,6 +206,17 @@ async function manage() {
   funds.gamble -= spent.gambled;
   funds.gold = (await api('status()')).gold;
   writeFileSync(fundsFile, JSON.stringify(funds));
+  await visitHoard();
+}
+
+// New legendaries get a real visit to the Hoard, as a player would pay; the caller returns to the armory.
+async function visitHoard() {
+  const fresh = await api('unseen()');
+  if (!fresh.length || !await click('button[data-screen=hoard]')) return;
+  log(`到珍藏殿看新到手的：${fresh.join('、')}`);
+  // The page reveals them one by one.
+  for (let i = 0; i < 20 && !halted() && (await api('unseen()')).length; i++) await sleep(1000);
+  await sleep(2000);
 }
 
 async function endSiege() {

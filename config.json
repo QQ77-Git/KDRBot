@@ -1,12 +1,15 @@
 {
   "priority": {
+    "gargoyle": 105,
     "marauder": 100,
+    "candle_bearer": 95,
     "shaman": 90,
     "ghoul": 80,
     "spitter": 70,
     "sporecap": 60,
     "hornet": 30
   },
+  "bossPriority": ["gargoyle", "candle_bearer", "marauder"],
   "panel": { "port": 8765, "open": true },
   "autoAim": true,
   "gameSpeed": 1,
