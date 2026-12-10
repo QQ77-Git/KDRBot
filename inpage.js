@@ -1,0 +1,386 @@
+// Runs inside the game page. __kdr (view, model, bot functions) comes from hook.mjs.
+(config => {
+  if (window.__kdrTimer) clearInterval(window.__kdrTimer);
+  const stat = window.__kdrStat = { aims: 0, priority: 0, throws: 0, resumes: 0, errors: 0, lastError: '' };
+  const onField = e => e.x >= 0 && e.x <= 960 && e.y >= 0 && e.y <= 540;
+
+  // Monster traits first; bosses and everything else keep the game's own aim (candles, boss parts, clusters).
+  const priorityTarget = sim => {
+    if (sim.enemies.some(e => !e.dead && e.boss)) return null;
+    let best = null, bestScore = 0;
+    for (const e of sim.enemies) {
+      const weight = config.priority[e.kind];
+      if (!weight || e.dead || !onField(e) || !sim.reachable(e)) continue;
+      if (e.kind === 'marauder' && sim.hp < sim.build.hp * config.chaseMinHealth) continue;
+      if (e.kind === 'spitter' && !e.attack) continue; // hit early and it hides
+      const score = weight - Math.hypot(e.x - sim.king.x, e.y - sim.king.y) / 20;
+      if (score > bestScore) { best = e; bestScore = score; }
+    }
+    return best;
+  };
+
+  // While the bot plays, only the bot moves the aim: the game's pointer handler would otherwise
+  // drag it towards a mouse that merely passes over the window.
+  const driving = () => config.autoAim && !window.__kdrPaused;
+  const lockAim = sim => {
+    if (sim.kdrLocked) return;
+    const setAim = sim.setAim.bind(sim);
+    sim.setAim = (x, y) => { if (window.__kdrActing || !driving()) setAim(x, y); };
+    sim.kdrLocked = true;
+  };
+
+  // Aim and throw on simulation time, so reactions stay the same at any game speed.
+  const act = (bot, sim) => {
+    window.__kdrActing = true;
+    try {
+      const urgent = priorityTarget(sim);
+      const target = urgent ?? bot.quiet(() => bot.aim(sim));
+      if (target) { sim.setAim(target.x, target.y); stat.aims++; if (urgent) stat.priority++; }
+      stat.target = urgent ? `優先怪：${urgent.definition.name}` : '遊戲內建瞄準';
+      if (bot.quiet(() => bot.act(bot.view))) stat.throws++;
+    } catch (error) { stat.errors++; stat.lastError = String(error?.stack || error).slice(0, 400); }
+    finally { window.__kdrActing = false; }
+  };
+
+  const attachLoop = (bot, loop) => {
+    // requestAnimationFrame stops while the window is minimized; drive the game loop with timers instead.
+    loop.cancel(loop.frame);
+    loop.request = tick => setTimeout(() => tick(performance.now()), 16);
+    // Wrapped: the game calls these as loop methods, and a bare clearTimeout would throw "Illegal invocation".
+    loop.cancel = id => clearTimeout(id);
+    loop.kdrStep ??= loop.step;
+    loop.kdrSpeed ??= loop.speed;
+    let nextAct = 0, last = null;
+    loop.step = dt => {
+      const sim = bot.view.sim;
+      if (sim !== last) { last = sim; nextAct = 0; }
+      lockAim(sim);
+      if (driving() && sim.state === 'running' && sim.time >= nextAct) { nextAct = sim.time + 0.1; act(bot, sim); }
+      return loop.kdrStep(dt);
+    };
+    loop.speed = () => config.gameSpeed > 1 && !window.__kdrPaused ? config.gameSpeed : loop.kdrSpeed();
+    if (loop.running) loop.frame = loop.request(loop.tick);
+    loop.kdrDriver = stat;
+  };
+
+  window.__kdrTimer = setInterval(() => {
+    const bot = window.__kdr;
+    if (!bot || bot.race) return; // never play race / leaderboard modes
+    // 'School awakened' and rank-up scenes freeze the siege until clicked.
+    if (driving()) document.querySelector('.rank-cer:not(.is-going)')?.click();
+    // Losing window focus pauses the game; a running bot resumes it.
+    // With autoAim off a person is playing, so a pause stays a pause.
+    const resume = driving() && document.querySelector('[data-act=resume]');
+    if (resume?.offsetParent) { if (!window.__kdrHold) { resume.click(); stat.resumes++; } return; }
+    const loop = bot.view?.loop;
+    if (loop && loop.kdrDriver !== stat) attachLoop(bot, loop);
+  }, 50);
+
+  const model = () => window.__kdr.model;
+  const measure = () => {
+    const build = model().getBuild(), p = window.__kdr.power(build);
+    return { offense: Math.max(1, p.offense), survival: Math.max(1, p.survival), gold: 1 + (build.enemyGoldBonus || 0) };
+  };
+  // Damage counts double: more damage clears further stages, which pays more.
+  const score = () => {
+    const p = measure();
+    return 2 * Math.log(p.offense) + Math.log(p.survival) + Math.log(p.gold);
+  };
+  // Score a hypothetical loadout without saving it.
+  const scoreWith = equipment => {
+    const state = model().state, kept = state.equipment;
+    state.equipment = equipment;
+    try { return score(); } finally { state.equipment = kept; }
+  };
+  const slotsFor = item => Object.keys(model().state.equipment).filter(id => id.replace(/\d$/, '') === item.slot);
+
+  const equipBest = log => {
+    const m = model();
+    for (let pass = 0; pass < 20; pass++) {
+      let best = null, bestScore = score() + 0.002;
+      for (const item of m.state.inventory) {
+        const equipment = m.state.equipment;
+        if (Object.values(equipment).includes(item.id)) continue;
+        for (const slot of slotsFor(item)) {
+          const value = scoreWith({ ...equipment, [slot]: item.id });
+          if (value > bestScore) { best = { item, slot }; bestScore = value; }
+        }
+      }
+      if (!best) return;
+      const gain = bestScore - score();
+      if (!m.equip(best.item.id, best.slot).ok) return;
+      log.push(`換裝 ${best.slot}：${best.item.name}（綜合戰力 +${(gain * 100).toFixed(1)}%）`);
+    }
+  };
+
+  const claim = log => {
+    for (const name of ['collectLeftSieges', 'claimTreasury', 'collectPiles']) {
+      const before = model().state.gold;
+      try { model()[name](); } catch (error) { log.push(`領獎 ${name} 失敗：${error.message}`); }
+      if (model().state.gold > before) log.push(`領獎 ${name} +${model().state.gold - before} 金`);
+    }
+  };
+
+  const buyMarket = log => {
+    const m = model();
+    if (!m.canBuyMarket()) return;
+    for (const stall of m.getMarketStock()) {
+      if (stall.sold || stall.price > m.state.gold) continue;
+      const { item } = stall, state = m.state, kept = state.inventory;
+      state.inventory = [...kept, item];
+      let gain = 0, damage = 0;
+      try {
+        const now = score(), offense = measure().offense, worn = state.equipment;
+        for (const slot of slotsFor(item)) {
+          const equipment = { ...worn, [slot]: item.id };
+          const value = scoreWith(equipment) - now;
+          if (value <= gain) continue;
+          gain = value;
+          state.equipment = equipment;
+          try { damage = Math.log(measure().offense / offense); } finally { state.equipment = worn; }
+        }
+      } finally { state.inventory = kept; }
+      if (gain < config.marketMinGain) continue;
+      // The market goes first, unless it gives under half the damage per gold of the Kingdom.
+      if (damage / stall.price < armamentRate() / 2) continue;
+      if (m.buyMarketItem(stall.stall).ok) log.push(`市場買入 ${item.name}，${stall.price} 金（傷害 +${((Math.exp(damage) - 1) * 100).toFixed(1)}%）`);
+    }
+  };
+
+  const gems = log => {
+    const m = model();
+    const combined = m.combineAllGems();
+    if (combined.ok && combined.combined) log.push(`合成寶石 x${combined.combined}`);
+    const open = m.getThrone().open;
+    for (let socket = 0; socket < open; socket++) {
+      let best = null, bestScore = score() + 0.002;
+      const empty = !m.getThrone().sockets[socket];
+      for (const gem of [...m.state.gems].sort((a, b) => b.tier - a.tier)) {
+        const state = m.state, kept = state.throne;
+        const trial = Array.isArray(kept) ? [...kept] : [];
+        trial[socket] = typeof trial.find(Boolean) === 'string' ? gem.id : gem;
+        state.throne = trial;
+        let value = -Infinity;
+        try { value = score(); } catch { /* unusable gem */ } finally { state.throne = kept; }
+        if (value > bestScore) { best = gem; bestScore = value; }
+        else if (empty && !best) best = gem;
+      }
+      if (best && m.setThroneGem(best.id, socket).ok) log.push(`鑲寶石 ${best.type} ${best.tier} 階到王座第 ${socket + 1} 孔`);
+    }
+  };
+
+  // Only plain unlocked items that are not among the best few for their slot. Sold items can be bought back.
+  const sellJunk = log => {
+    const m = model();
+    if (!m.canSell()) return;
+    const worn = new Set(Object.values(m.state.equipment));
+    const bySlot = {};
+    for (const item of m.state.inventory) {
+      if (worn.has(item.id)) continue;
+      const value = Math.max(...slotsFor(item).map(slot => scoreWith({ ...m.state.equipment, [slot]: item.id })));
+      (bySlot[item.slot] ??= []).push({ item, value });
+    }
+    const junk = Object.values(bySlot).flatMap(list => list.sort((a, b) => b.value - a.value).slice(config.keepPerSlot))
+      .map(x => x.item).filter(item => config.sellRarities.includes(item.rarity) && !m.isLocked(item.id)).map(item => item.id);
+    if (!junk.length) return;
+    const before = m.state.gold, result = m.sellItems(junk);
+    log.push(result.ok ? `賣掉 ${junk.length} 件用不到的裝備，+${m.state.gold - before} 金` : `販賣失敗：${result.message}`);
+  };
+
+  // Forges the cheapest worn item while the forging fund lasts. Returns the gold spent.
+  const forge = (log, budget) => {
+    const m = model();
+    let spent = 0;
+    for (let i = 0; i < 50 && m.canUpgrade(); i++) {
+      const next = Object.values(m.state.equipment).filter(Boolean)
+        .map(id => ({ id, cost: m.getUpgradeCost(id) }))
+        .filter(x => Number.isFinite(x.cost) && x.cost !== null && x.cost <= Math.min(budget - spent, m.state.gold))
+        .sort((a, b) => a.cost - b.cost)[0];
+      if (!next || !m.upgradeItem(next.id).ok) break;
+      spent += next.cost;
+      log.push(`鍛造 ${m.getItem(next.id).name}（身上最便宜的一件），${next.cost} 金`);
+    }
+    return spent;
+  };
+
+  // Smith's random piece for a chosen place, once the Forge is built. Places take turns.
+  const gamble = (log, budget) => {
+    const m = model();
+    let spent = 0;
+    for (let i = 0; i < 20 && m.canGamble(); i++) {
+      // The weakest place first: empty, low rarity or far below the best level worn.
+      const worn = Object.fromEntries(Object.entries(m.state.equipment).map(([slot, id]) => [slot, id && m.getItem(id)]));
+      const top = Math.max(1, ...Object.values(worn).map(item => item?.level || 0));
+      const weakness = slot => {
+        const item = worn[slot];
+        return item ? (1 + top - (item.level || 1)) * ({ normal: 4, magic: 3, rare: 2 }[item.rarity] ?? 1) : 100 * top;
+      };
+      const best = Object.keys(worn).map(slot => ({ slot, price: m.getGamblePrice(slot) }))
+        .filter(x => x.price > 0 && x.price <= budget - spent && x.price <= m.state.gold)
+        .sort((a, b) => weakness(b.slot) / b.price - weakness(a.slot) / a.price)[0];
+      if (!best) break;
+      const { slot, price } = best;
+      const result = m.gamble(slot);
+      if (!result.ok) { log.push(`賭裝失敗：${result.message}`); break; }
+      spent += price;
+      log.push(`賭裝 ${slot}，${price} 金`);
+      equipBest(log);
+    }
+    return spent;
+  };
+
+  // The Hoard (shards): new legendaries are forged, owned ones are ranked up by buying copies.
+  // Each option is weighed as (how much the king uses it) x (power gained) / (shards it takes).
+  const hoardId = item => item.legendaryId ?? item.setPieceId ?? item.templateId;
+  const hoardChoice = () => {
+    const m = model();
+    const worn = Object.values(m.state.equipment).filter(Boolean).map(id => m.getItem(id));
+    const wornIds = new Set([...worn.map(hoardId), ...(m.getThrone().legend ?? []).filter(Boolean)]);
+    const schools = new Set(worn.map(item => item.school?.id).filter(Boolean));
+    const use = c => wornIds.has(c.id) ? 1 : schools.has(c.school) ? 0.3 : 0.1;
+    return (m.getEconomy().catalog ?? []).flatMap(c => {
+      if (c.found) {
+        const gain = Math.log(c.nextFactor / c.factor), left = c.need - (c.copies % c.need || 0);
+        return gain > 0 && left > 0 ? [{ c, rankUp: true, use: use(c), worth: use(c) * gain / (left * c.shards) }] : [];
+      }
+      // A thing not yet owned counts as one whole step.
+      return m.canForgeHoardItem(c.id) === true ? [{ c, rankUp: false, use: use(c), worth: use(c) / c.shards }] : [];
+    }).sort((a, b) => b.worth - a.worth)[0];
+  };
+  const legendary = log => {
+    const m = model();
+    if (!config.forgeLegendary) return;
+    for (let i = 0; i < 10; i++) {
+      const next = hoardChoice();
+      if (!next) return;
+      const shards = m.getEconomy().shards;
+      // Wait for the best option; shards go to things he does not use only once they pile up.
+      if (shards < next.c.shards || (next.use < 0.3 && shards < 2000)) return;
+      const result = next.rankUp ? m.forgeCopy(next.c.id) : m.forgeLegendary(next.c.id);
+      if (!result.ok) { log.push(`珍藏殿失敗：${result.message}`); return; }
+      log.push(next.rankUp ? `珍藏殿升階 ${next.c.id}（複製一份，${next.c.shards} 碎片）` : `珍藏殿鍛造 ${next.c.id}，${next.c.shards} 碎片`);
+    }
+  };
+
+  // A purchase attempted with an empty purse fails without side effects and names the price.
+  const price = id => {
+    const m = model(), state = m.state, gold = state.gold, kingdom = state.kingdom;
+    state.gold = 0;
+    try {
+      const answer = m.buyKingdom(id);
+      const cost = Number(/Need ([\d,]+) more gold/.exec(answer.message || '')?.[1].replace(/,/g, ''));
+      return !answer.ok && cost > 0 ? cost : null;
+    } finally { state.gold = gold; state.kingdom = kingdom; }
+  };
+
+  // Damage per gold of the next Royal Armament level (a1); 0 once it is complete.
+  const armamentRate = () => {
+    const state = model().state, kingdom = state.kingdom, cost = price('a1');
+    if (!cost) return 0;
+    const now = measure().offense;
+    state.kingdom = { ...kingdom, a1: (kingdom.a1 || 0) + 1 };
+    try { return Math.log(measure().offense / now) / cost; } finally { state.kingdom = kingdom; }
+  };
+
+  // Next building of the ranked order. A purchase attempted with an empty purse fails
+  // without side effects and names the price.
+  const kingdomNext = () => {
+    const m = model(), state = m.state;
+    const nodes = Object.fromEntries(m.getKingdomNodes().map(n => [n.id, n]));
+    const choice = (id, cost) => ({ id, cost, name: nodes[id].name, level: (state.kingdom[id] || 0) + 1 });
+    for (const step of config.kingdomOrder) {
+      const [id, target] = step.split(':');
+      if (!nodes[id] || (state.kingdom[id] || 0) >= Number(target)) continue;
+      const cost = price(id);
+      if (cost) return choice(id, cost);
+    }
+    // The order is finished: take the cheapest level that is left.
+    return Object.keys(nodes).map(id => ({ id, cost: price(id) })).filter(x => x.cost)
+      .sort((a, b) => a.cost - b.cost).map(x => choice(x.id, x.cost))[0] ?? null;
+  };
+
+  // Rewards and looks that need no judgement. One failing must not stop the others.
+  const extras = log => {
+    const m = model();
+    const tasks = {
+      寶石販賣() {
+        if (!m.canSell() || !(m.getSpareGemsValue() > 0)) return;
+        const before = m.state.gold;
+        if (m.sellSpareGems().ok) log.push(`賣掉用不到的寶石 +${m.state.gold - before} 金`);
+      },
+      教學穿裝() {
+        const step = window.__kdrUi?.coach();
+        if (step?.id !== 'wear') return;
+        const item = m.getItem(step.item), slot = item && slotsFor(item).find(id => !m.state.equipment[id]);
+        if (slot && m.equip(item.id, slot).ok) log.push(`新手教學：穿上 ${item.name}`);
+      },
+      名人堂碎片() {
+        const result = m.gloryPile() > 0 && m.collectGlory();
+        if (result?.ok) log.push(`收取名人堂碎片 +${result.shards}`);
+      },
+      周目禮物() { if (m.getEconomy().circleGift?.shards > 0 && m.openCircleGift().ok) log.push('打開周目禮物'); },
+      傳奇寶石() {
+        for (let socket = 0; socket < (m.getThrone().gold ?? 0); socket++) {
+          const set = m.getThrone().legend;
+          if (set[socket]) continue;
+          const gem = m.getEconomy().catalog.find(c => c.kind === 'gem' && c.found && !set.includes(c.id));
+          if (gem && m.setLegendGem(socket, gem.id).ok) log.push(`王座金孔鑲入傳奇寶石 ${gem.id}`);
+        }
+      },
+      外觀() {
+        // Only a newly unlocked one is put on, so a manual choice is left alone.
+        const seen = JSON.parse(localStorage.getItem('kdrbot-looks') || '{}');
+        const wearNew = (key, ids, apply, label) => {
+          const fresh = Array.isArray(seen[key]) ? ids.filter(id => !seen[key].includes(id)) : [];
+          if (fresh.length && apply(fresh.at(-1))?.ok) log.push(`換上新${label} ${fresh.at(-1)}`);
+          seen[key] = ids;
+        };
+        wearNew('title', Object.keys(m.getFame().won), id => m.wearTitle(id), '稱號');
+        wearNew('head', m.getKingHeads().filter(h => h.open && h.id !== 'friend').map(h => h.id), id => m.setKingHead(id), '造型');
+        wearNew('throne', m.getThrones().map(t => t.id), id => m.seatThrone(id), '王座');
+        localStorage.setItem('kdrbot-looks', JSON.stringify(seen));
+      },
+    };
+    for (const [name, task] of Object.entries(tasks)) {
+      try { task(); } catch (error) { log.push(`${name}失敗：${error.message}`); }
+    }
+  };
+
+  // The game's own tutorial step, e.g. 'aim', 'wear', 'gem'; 'kingdom' while the first building is being taught.
+  const lesson = () => {
+    try {
+      if (document.querySelector('.kd-node.is-step')?.offsetParent) return 'kingdom';
+      return window.__kdrUi?.coach()?.id ?? null;
+    } catch { return null; }
+  };
+
+  window.__kdrApi = {
+    // Everything that costs nothing or improves the loadout. Runs only between sieges.
+    lesson,
+    prepare() {
+      const log = [];
+      claim(log); gems(log); extras(log); equipBest(log); buyMarket(log); equipBest(log); sellJunk(log);
+      return log;
+    },
+    spend(forgeFund, gambleFund) {
+      const log = [], forged = forge(log, forgeFund), gambled = gamble(log, gambleFund);
+      legendary(log); equipBest(log);
+      return { log, forged, gambled };
+    },
+    kingdomNext,
+    claim() { const log = []; claim(log); return log; },
+    buyKingdom: id => model().buyKingdom(id),
+    stages: () => ({ home: model().homeStep(), start: model().getLevels().start }),
+    setStage: step => model().setStart(step),
+    status: () => {
+      const m = model(), p = window.__kdr.power(m.getBuild()), sim = window.__kdr.view?.sim;
+      return {
+        gold: m.state.gold, damage: Math.round(p.offense), toughness: Math.round(p.survival),
+        items: m.state.inventory.length, save: String(m.state.royal?.seed ?? ''), rating: Math.round(measure().offense * measure().survival), canForge: m.canUpgrade(), fresh: !m.state.runs.length && !m.state.inventory.length, canGamble: m.canGamble(),
+        dragon: m.dragonStatus() === 'ready' && m.dragonCalls(), battle: sim?.state === 'running' && !!document.querySelector('.hud-pause')?.offsetParent,
+        time: sim?.time ?? 0, hp: sim?.hp ?? 0, stat,
+      };
+    },
+  };
+  return true;
+})

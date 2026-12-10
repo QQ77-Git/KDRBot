@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KDRBot</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #17141a; color: #e8e2d6; font: 14px/1.5 "Microsoft JhengHei", sans-serif; display: flex; flex-direction: column; height: 100vh; }
+  header { padding: 12px 14px; border-bottom: 1px solid #3a3340; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .bar b { color: #f2c75c; font-size: 17px; }
+  small { color: #968d9e; }
+  .brand small { display: block; font-size: 11px; line-height: 1.3; }
+  nav { display: flex; gap: 6px; }
+  button { width: 36px; height: 32px; background: #221e27; border: 1px solid #3a3340; border-radius: 6px; color: #e8e2d6; cursor: pointer; display: grid; place-items: center; }
+  button:hover { background: #2f2937; }
+  button[aria-pressed="true"] { background: #f2c75c; border-color: #f2c75c; color: #17141a; }
+  svg { width: 14px; height: 14px; fill: currentColor; }
+  #status { display: flex; justify-content: space-between; gap: 10px; margin: 10px 0 8px; }
+  #status b { color: #f2c75c; }
+  #status span { color: #968d9e; text-align: right; }
+  dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0; }
+  dl div { background: #221e27; border-radius: 6px; padding: 5px 8px; min-width: 0; }
+  dt { color: #968d9e; font-size: 12px; }
+  dd { margin: 0; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  ul { flex: 1; overflow-y: auto; margin: 0; padding: 6px 14px; list-style: none; }
+  li { display: grid; grid-template-columns: 62px 1fr; padding: 4px 0; border-bottom: 1px solid #24202a; }
+  li time { color: #77707f; font-size: 12px; line-height: 21px; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+  <div class="brand"><b>KDRBot</b> <small id="meta"></small><small>Created by QQ7 ❤️</small></div>
+  <nav>
+    <button data-action="run" title="開始" aria-label="開始"><svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z"/></svg></button>
+    <button data-action="pause" title="暫停" aria-label="暫停"><svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg></button>
+    <button data-action="stop" title="停止" aria-label="停止"><svg viewBox="0 0 16 16"><path d="M3 3h10v10H3z"/></svg></button>
+    <button data-action="quit" title="結束 bot" aria-label="結束 bot"><svg viewBox="0 0 16 16"><path d="M7 1h2v7H7zM4.5 2.8l1 1.7a4.5 4.5 0 105 0l1-1.7a6.5 6.5 0 11-7 0z"/></svg></button>
+  </nav>
+  </div>
+  <div id="status"><b></b><span></span></div>
+  <dl id="stats"></dl>
+</header>
+<ul id="log"></ul>
+<script>
+  const list = document.getElementById('log');
+  const stats = document.getElementById('stats');
+  new EventSource('/alive'); // tells the bot this window is open
+  let shown = '';
+  const buttons = [...document.querySelectorAll('button[data-action]')];
+  const mark = mode => buttons.forEach(b => b.setAttribute('aria-pressed', b.dataset.action === mode));
+  for (const button of buttons) button.addEventListener('click', async () => {
+    const sent = await fetch(`/control/${button.dataset.action}`, { method: 'POST', headers: { 'X-KDR': '1' } }).catch(() => null);
+    if (sent?.ok && button.dataset.action !== 'quit') mark(button.dataset.action);
+  });
+  async function refresh() {
+    try {
+      const state = await (await fetch('/state')).json();
+      document.getElementById('meta').textContent = state.version;
+      mark(state.mode);
+      const values = Object.fromEntries(state.stats);
+      document.querySelector('#status b').textContent = values['狀態'];
+      document.querySelector('#status span').textContent = `瞄準：${values['瞄準']}`;
+      stats.replaceChildren(...state.stats.filter(([label]) => label !== '狀態' && label !== '瞄準').map(([label, value]) => {
+        const box = document.createElement('div');
+        box.append(Object.assign(document.createElement('dt'), { textContent: label }),
+          Object.assign(document.createElement('dd'), { textContent: value }));
+        return box;
+      }));
+      const key = state.lines.at(-1) ?? '';
+      if (key !== shown) {
+        shown = key;
+        const follow = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+        list.replaceChildren(...state.lines.map(line => {
+          const item = document.createElement('li');
+          item.append(Object.assign(document.createElement('time'), { textContent: line.slice(11, 19) }),
+            Object.assign(document.createElement('span'), { textContent: line.slice(20) }));
+          return item;
+        }));
+        if (follow) list.scrollTop = list.scrollHeight;
+      }
+    } catch {
+      document.getElementById('meta').textContent = 'bot 已停止';
+    }
+    setTimeout(refresh, 1000);
+  }
+  refresh();
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "priority": {
+    "marauder": 100,
+    "shaman": 90,
+    "ghoul": 80,
+    "spitter": 70,
+    "sporecap": 60,
+    "hornet": 30
+  },
+  "panel": { "port": 8765, "open": true },
+  "autoAim": true,
+  "gameSpeed": 1,
+  "chaseMinHealth": 0.5,
+  "maxSiegeMinutes": 25,
+  "minSiegeMinutes": 6,
+  "retreatRateRatio": 0.5,
+  "pushEvery": 6,
+  "forgeShare": 0.25,
+  "gambleShare": 0.1,
+  "forgeLegendary": true,
+  "marketMinGain": 0.03,
+  "keepPerSlot": 3,
+  "sellRarities": ["normal", "magic"]
+}

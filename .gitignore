@@ -1,0 +1,9 @@
+# Personal data and run records
+logs/
+backup/
+bot.pid
+stop
+# Build output
+build/out/
+*.exe
+release/
