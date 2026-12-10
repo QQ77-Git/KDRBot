@@ -2,6 +2,7 @@
 logs/
 backup/
 bot.pid
+lang
 stop
 # Build output
 build/out/

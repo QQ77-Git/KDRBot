@@ -25,6 +25,7 @@
   dl div { background: #221e27; border-radius: 6px; padding: 5px 8px; min-width: 0; }
   dt { color: #968d9e; font-size: 12px; }
   dd { margin: 0; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tutorial { margin: 8px 0 0; color: #f2c75c; }
   ul { flex: 1; overflow-y: auto; margin: 0; padding: 6px 14px; list-style: none; }
   li { display: grid; grid-template-columns: 62px 1fr; padding: 4px 0; border-bottom: 1px solid #24202a; }
   li time { color: #77707f; font-size: 12px; line-height: 21px; font-variant-numeric: tabular-nums; }
@@ -35,6 +36,7 @@
   <div class="bar">
   <div class="brand"><b>KDRBot</b> <small id="meta"></small><small>Created by QQ7 ❤️</small></div>
   <nav>
+    <button id="lang">EN</button>
     <button data-action="run" title="開始" aria-label="開始"><svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z"/></svg></button>
     <button data-action="pause" title="暫停" aria-label="暫停"><svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg></button>
     <button data-action="stop" title="停止" aria-label="停止"><svg viewBox="0 0 16 16"><path d="M3 3h10v10H3z"/></svg></button>
@@ -43,17 +45,33 @@
   </div>
   <div id="status"><b></b><span></span></div>
   <dl id="stats"></dl>
+  <p id="tutorial" hidden></p>
 </header>
 <ul id="log"></ul>
 <script>
   const list = document.getElementById('log');
   const stats = document.getElementById('stats');
   new EventSource('/alive'); // tells the bot this window is open
+  const TEXT = {
+    zh: { run: '開始', pause: '暫停', stop: '停止', quit: '結束 bot', aim: '瞄準：', tutorial: '教學中：', gone: 'bot 已停止', other: 'EN', switch: 'Switch to English', html: 'zh-Hant' },
+    en: { run: 'Start', pause: 'Pause', stop: 'Stop', quit: 'Quit bot', aim: 'Aim: ', tutorial: 'Tutorial: ', gone: 'bot stopped', other: '中', switch: '切換成繁體中文', html: 'en' },
+  };
+  let text = TEXT.zh;
+  const langButton = document.getElementById('lang');
+  const send = action => fetch(`/control/${action}`, { method: 'POST', headers: { 'X-KDR': '1' } }).catch(() => null);
+  langButton.addEventListener('click', () => send(text === TEXT.en ? 'lang-zh' : 'lang-en'));
+  const translate = name => {
+    text = TEXT[name] ?? TEXT.zh;
+    document.documentElement.lang = text.html;
+    for (const button of buttons) button.title = button.ariaLabel = text[button.dataset.action];
+    langButton.textContent = text.other;
+    langButton.title = text.switch;
+  };
   let shown = '';
   const buttons = [...document.querySelectorAll('button[data-action]')];
   const mark = mode => buttons.forEach(b => b.setAttribute('aria-pressed', b.dataset.action === mode));
   for (const button of buttons) button.addEventListener('click', async () => {
-    const sent = await fetch(`/control/${button.dataset.action}`, { method: 'POST', headers: { 'X-KDR': '1' } }).catch(() => null);
+    const sent = await send(button.dataset.action);
     if (sent?.ok && button.dataset.action !== 'quit') mark(button.dataset.action);
   });
   async function refresh() {
@@ -61,15 +79,18 @@
       const state = await (await fetch('/state')).json();
       document.getElementById('meta').textContent = state.version;
       mark(state.mode);
-      const values = Object.fromEntries(state.stats);
-      document.querySelector('#status b').textContent = values['狀態'];
-      document.querySelector('#status span').textContent = `瞄準：${values['瞄準']}`;
-      stats.replaceChildren(...state.stats.filter(([label]) => label !== '狀態' && label !== '瞄準').map(([label, value]) => {
+      translate(state.lang);
+      document.querySelector('#status b').textContent = state.status;
+      document.querySelector('#status span').textContent = `${text.aim}${state.aim}`;
+      stats.replaceChildren(...state.stats.map(([label, value]) => {
         const box = document.createElement('div');
         box.append(Object.assign(document.createElement('dt'), { textContent: label }),
           Object.assign(document.createElement('dd'), { textContent: value }));
         return box;
       }));
+      const tutorial = document.getElementById('tutorial');
+      tutorial.hidden = !state.tutorial;
+      tutorial.textContent = `${text.tutorial}${state.tutorial}`;
       const key = state.lines.at(-1) ?? '';
       if (key !== shown) {
         shown = key;
@@ -83,7 +104,7 @@
         if (follow) list.scrollTop = list.scrollHeight;
       }
     } catch {
-      document.getElementById('meta').textContent = 'bot 已停止';
+      document.getElementById('meta').textContent = text.gone;
     }
     setTimeout(refresh, 1000);
   }

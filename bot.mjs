@@ -8,12 +8,15 @@ import { attach } from './launch.mjs';
 import { installHook } from './hook.mjs';
 import { startPanel, openWindow } from './panel.mjs';
 import { chooseStage, shouldRetreat } from './strategy.mjs';
+import { lang, t } from './i18n.mjs';
 
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 const here = import.meta.dirname;
 const path = name => join(here, name);
+// Chosen with the window's language button and remembered beside the program.
+try { lang.en = readFileSync(path('lang'), 'utf8').trim() === 'en'; } catch { /* Chinese until chosen */ }
 if (process.argv.includes('--help') || process.argv.includes('--version')) {
-  console.log(`KDRBot ${VERSION} - Created by QQ7 ❤️\nKDRBot.exe 或 node bot.mjs；按判斷視窗 X 結束`);
+  console.log(`KDRBot ${VERSION} - Created by QQ7 ❤️\n${t('KDRBot.exe 或 node bot.mjs；按判斷視窗 X 結束', 'KDRBot.exe or node bot.mjs; close the window to quit')}`);
   process.exit(0);
 }
 
@@ -22,7 +25,7 @@ function readConfig() {
   try {
     return JSON.parse(readFileSync(path('config.json'), 'utf8').replace(/^\uFEFF/, ''));
   } catch (error) {
-    const message = `KDRBot 讀不到 config.json（要放在 KDRBot.exe 旁邊）：${error.message}`;
+    const message = t(`KDRBot 讀不到 config.json（要放在 KDRBot.exe 旁邊）：${error.message}`, `KDRBot cannot read config.json (it belongs beside KDRBot.exe): ${error.message}`);
     console.error(message);
     execFileSync('powershell', ['-NoProfile', '-Command',
       'Add-Type -AssemblyName PresentationFramework; [void][Windows.MessageBox]::Show($env:KDR_MESSAGE, "KDRBot")'],
@@ -35,7 +38,7 @@ config.kingdomOrder = JSON.parse(readFileSync(path('kingdom-order.json'), 'utf8'
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 mkdirSync(path('logs'), { recursive: true });
 const recent = [];
-let activity = '啟動中', stageText = '-', last = null;
+let activity = () => t('啟動中', 'Starting'), stageText = '-', last = null;
 const log = text => {
   const line = `${new Date().toLocaleString('sv')} ${text}`;
   recent.push(line);
@@ -66,7 +69,7 @@ try {
   if (config.panel) await fetch(`http://127.0.0.1:${config.panel.port}/state`, { signal: AbortSignal.timeout(2000) });
 } catch { running = 0; }
 if (running) {
-  console.log(`KDRBot 已經在執行（PID ${running}）。`);
+  console.log(t(`KDRBot 已經在執行（PID ${running}）。`, `KDRBot is already running (PID ${running}).`));
   if (config.panel) openWindow(`http://127.0.0.1:${config.panel.port}/`);
   await sleep(3000);
   process.exit(0);
@@ -80,32 +83,42 @@ let mode = 'run';
 let racing = false, hinted = '';
 const halted = () => mode !== 'run' || existsSync(path('stop'));
 const control = action => {
-  if (action === 'quit') { writeFileSync(path('stop'), ''); return log('結束 bot'); }
-  if (action === 'run' && racing) return log('王中之王進行中，bot 不接手');
+  if (action.startsWith('lang-')) {
+    lang.en = action === 'lang-en';
+    return writeFileSync(path('lang'), lang.en ? 'en' : 'zh');
+  }
+  if (action === 'quit') { writeFileSync(path('stop'), ''); return log(t('結束 bot', 'Quitting the bot')); }
+  if (action === 'run' && racing) return log(t('王中之王進行中，bot 不接手', 'King of Kings is on; the bot stays out'));
   if (action === mode) return;
   mode = action;
-  log({ run: '開始自動遊玩', pause: '暫停', stop: '停止（可手動遊玩）' }[action]);
+  log({ run: t('開始自動遊玩', 'Auto play on'), pause: t('暫停', 'Paused'), stop: t('停止（可手動遊玩）', 'Stopped (you can play)') }[action]);
 };
 if (config.panel) {
   startPanel({
     ...config.panel,
-    onError: error => log(`判斷視窗開不起來：${error.message}`),
+    onError: error => log(t(`判斷視窗開不起來：${error.message}`, `The window could not be opened: ${error.message}`)),
     control,
     state: () => ({
       version: VERSION,
       mode,
+      lang: lang.en ? 'en' : 'zh',
       lines: recent,
-      stats: [['狀態', activity], ['關卡', stageText], ['瞄準', !config.autoAim ? '手動' : last?.battle ? last.stat.target ?? '-' : '-'],
-        ['金幣', last?.gold ?? '-'], ['傷害', last?.damage ?? '-'], ['堅韌', last?.toughness ?? '-'],
-        ['生命', last?.battle ? Math.round(last.hp) : '-'], ['速度', `${config.gameSpeed} 倍`], ['背包', last ? `${last.items} 件` : '-'], ['教學', tutorial ?? '無']],
+      status: activity(),
+      aim: !config.autoAim ? t('手動', 'manual') : last?.battle ? last.stat.target ?? '-' : '-',
+      stats: [[t('關卡', 'Stage'), stageText],
+        [t('金幣', 'Gold'), last?.gold ?? '-'], [t('傷害', 'Damage'), last?.damage ?? '-'], [t('堅韌', 'Toughness'), last?.toughness ?? '-'],
+        [t('生命', 'HP'), last?.battle ? Math.round(last.hp) : '-'], [t('速度', 'Speed'), t(`${config.gameSpeed} 倍`, `${config.gameSpeed}x`)], [t('背包', 'Bag'), last ? t(`${last.items} 件`, `${last.items} items`) : '-'],
+        [t('模擬', 'Sims'), config.simulate === false ? t('已關閉', 'off') : last?.sims ? t(`剩 ${last.sims} 組`, `${last.sims} left`) : t('無', 'none')]],
+      tutorial: tutorial ? t(...LESSONS[tutorial]) : null,
     }),
   });
 }
 
-const game = await attach({ onRestart: () => log('遊戲已開但沒有除錯埠，關閉後重新開啟') });
-game.onClose(() => { log('遊戲關閉，bot 停止'); rmSync(path('bot.pid'), { force: true }); process.exit(0); });
-if ((await installHook(game)).usedBackup) log('遊戲已沒有內建瞄準函式，改用 backup\\aim 的備份');
+const game = await attach({ onRestart: () => log(t('遊戲已開但沒有除錯埠，關閉後重新開啟', 'The game is open without a debug port; closing and reopening it')) });
+game.onClose(() => { log(t('遊戲關閉，bot 停止', 'Game closed, bot stopping')); rmSync(path('bot.pid'), { force: true }); process.exit(0); });
+if ((await installHook(game)).usedBackup) log(t('遊戲已沒有內建瞄準函式，改用 backup\\aim 的備份', 'The game no longer has its aim function; using the copy in backup\\aim'));
 await game.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+await game.evaluate(`window.__kdrEn = ${lang.en}`);
 await game.evaluate(`${readFileSync(path('inpage.js'), 'utf8').trim()}(${JSON.stringify(config)})`);
 
 // Closing the console window must not leave the in-game driver playing on its own.
@@ -132,16 +145,17 @@ const DISMISS = ['letter-take', 'chest-pick', 'result-continue', 'close-results'
 // King of Kings: stop everything and only name the card to take, in this window.
 async function watchRace() {
   try {
-    const now = await api(`race(${mode !== 'stop'})`);
+    // The in-page driver also learns of a language switch here.
+    const now = await game.evaluate(`window.__kdrEn = ${lang.en}, __kdrApi.race(${mode !== 'stop'})`);
     if (now.racing !== racing) {
       racing = now.racing;
-      if (racing) { mode = 'stop'; activity = '王中之王：只提示選卡'; log('偵測到王中之王：bot 停手，只在「眾神之禮」提示'); }
-      else { activity = '已停止'; log('王中之王結束，按開始恢復自動遊玩'); }
+      if (racing) { mode = 'stop'; activity = () => t('王中之王：只提示選卡', 'King of Kings: card hints only'); log(t('偵測到王中之王：bot 停手，只在「眾神之禮」提示', 'King of Kings found: the bot stops and only advises on Gifts of the Gods')); }
+      else { activity = () => t('已停止', 'Stopped'); log(t('王中之王結束，按開始恢復自動遊玩', 'King of Kings is over; press start to resume')); }
       await applyMode(); // the in-page driver lets go at once, not on the main loop's next round
       // Normal focus behaviour (a pause when the window is left) stays with the player during a race.
       await game.send('Emulation.setFocusEmulationEnabled', { enabled: !racing });
     }
-    if (racing && now.hint && now.hint.key !== hinted) { activity = now.hint.text; log(now.hint.text); }
+    if (racing && now.hint && now.hint.key !== hinted) { const { text } = now.hint; activity = () => text; log(text); }
     hinted = now.hint?.key ?? '';
   } catch { /* page busy or reloading */ }
   setTimeout(watchRace, 300);
@@ -153,7 +167,7 @@ async function reportStuck() {
   const { data } = await game.send('Page.captureScreenshot', { format: 'png' });
   const shot = `logs/stuck-${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
   writeFileSync(path(shot), Buffer.from(data, 'base64'));
-  log(`畫面卡住，截圖 ${shot}，按鈕 ${buttons}`);
+  log(t(`畫面卡住，截圖 ${shot}，按鈕 ${buttons}`, `Screen stuck, picture ${shot}, buttons ${buttons}`));
 }
 
 async function toArmory() {
@@ -161,7 +175,7 @@ async function toArmory() {
     if (await game.evaluate(`!!document.querySelector('[data-act=start]')?.offsetParent && !document.querySelector(${JSON.stringify(DISMISS)})?.offsetParent`)) return true;
     // The tutorial holds the player on the Kingdom page until the highlighted building is bought.
     if (!await click(DISMISS)) {
-      if (await click('.kd-node.is-step')) { log('新手教學：購買高亮的王國建築'); await sleep(1500); }
+      if (await click('.kd-node.is-step')) { log(t('新手教學：購買高亮的王國建築', 'Tutorial: buying the highlighted Kingdom building')); await sleep(1500); }
       await click('button[data-screen=armory]');
     }
     await sleep(1000);
@@ -172,15 +186,15 @@ async function toArmory() {
 
 // The first-ever siege is itself the first lesson, so it is played, not abandoned.
 // The game's coach also hands out hints (a full vault, a new shop); only these are the tutorial.
-const LESSONS = { aim: '投擲', kingdom: '王國建築', wear: '穿裝備' };
+const LESSONS = { aim: ['投擲', 'throwing'], kingdom: ['王國建築', 'Kingdom buildings'], wear: ['穿裝備', 'wearing gear'] };
 async function noteLesson() {
-  const step = await api('lesson()'), now = LESSONS[step] ?? null;
-  if (now !== tutorial && now) log(`新手教學步驟：${now}`);
+  const step = await api('lesson()'), now = LESSONS[step] ? step : null;
+  if (now !== tutorial && now) log(t(`新手教學步驟：${LESSONS[now][0]}`, `Tutorial step: ${LESSONS[now][1]}`));
   tutorial = now;
 }
 
 async function manage() {
-  activity = '整備中';
+  activity = () => t('整備中', 'Preparing');
   await noteLesson();
   for (const line of await api('prepare()')) log(line);
   const status = await api('status()');
@@ -189,22 +203,22 @@ async function manage() {
   funds.gamble = status.canGamble ? Math.min(status.gold - funds.forge, funds.gamble + income * config.gambleShare) : 0;
 
   // The Kingdom takes everything outside the two purses, in the ranked order. A level worth less per
-  // gold than forging gives its turn to the Forge.
+  // gold than forging gives its turn to the Forge, and so does all the gold once nothing is left to build.
   let free = status.gold - funds.forge - funds.gamble;
-  let floor = 0, deferred = null;
+  let floor = 0, deferred = null, built = false;
   for (let i = 0; i < 40; i++) {
     const answer = await api('kingdomNext()'), next = answer.next;
     ({ floor, deferred } = answer);
-    if (!next) break;
-    if (next.cost > free) { log(`王國存錢中：下一個 ${next.name} Lv${next.level} 要 ${next.cost} 金，目前可用 ${Math.floor(free)}`); break; }
+    if (!next) { built = true; break; }
+    if (next.cost > free) { log(t(`王國存錢中：下一個 ${next.name} Lv${next.level} 要 ${next.cost} 金，目前可用 ${Math.floor(free)}`, `Kingdom saving up: ${next.name} Lv${next.level} costs ${next.cost} gold, ${Math.floor(free)} free`)); break; }
     const result = await api(`buyKingdom(${JSON.stringify(next.id)})`);
-    if (!result.ok) { log(`王國升級失敗：${result.message}`); break; }
+    if (!result.ok) { log(t(`王國升級失敗：${result.message}`, `Kingdom upgrade failed: ${result.message}`)); break; }
     free -= next.cost;
-    log(`王國升級 ${next.name} Lv${next.level}，${next.cost} 金`);
+    log(t(`王國升級 ${next.name} Lv${next.level}，${next.cost} 金`, `Kingdom upgrade ${next.name} Lv${next.level}, ${next.cost} gold`));
   }
 
-  const extra = floor ? Math.max(0, free) : 0;
-  if (deferred) log(`王國 ${deferred} 每金幣效益不如鍛造，先鍛造`);
+  const extra = built || floor ? Math.max(0, free) : 0;
+  if (deferred) log(t(`王國 ${deferred} 每金幣效益不如鍛造，先鍛造`, `Kingdom ${deferred} gives less per gold than forging; forging first`));
   const spent = await api(`spend(${funds.forge}, ${funds.gamble}, ${extra}, ${floor})`);
   for (const line of spent.log) log(line);
   funds.forge -= spent.forged;
@@ -218,7 +232,7 @@ async function manage() {
 async function visitHoard() {
   const fresh = await api('unseen()');
   if (!fresh.length || !await click('button[data-screen=hoard]')) return;
-  log(`到珍藏殿看新到手的：${fresh.join('、')}`);
+  log(t(`到珍藏殿看新到手的：${fresh.join('、')}`, `Visiting the Hoard for new finds: ${fresh.join(', ')}`));
   // The page reveals them one by one.
   for (let i = 0; i < 20 && !halted() && (await api('unseen()')).length; i++) await sleep(1000);
   await sleep(2000);
@@ -238,14 +252,14 @@ async function endSiege() {
 // Freezes the running siege until the player presses start or stop. Returns the time spent.
 async function holdSiege() {
   const from = Date.now();
-  activity = '已暫停';
+  activity = () => t('已暫停', 'Paused');
   await applyMode();
   await click('.hud-pause');
   while (mode === 'pause' && !existsSync(path('stop'))) await sleep(500);
   if (mode === 'run') {
     await applyMode();
     await click('[data-act=resume]');
-    activity = '圍攻中';
+    activity = () => t('圍攻中', 'Under siege');
   }
   return Date.now() - from;
 }
@@ -254,15 +268,15 @@ async function siege(step) {
   const before = await captured() ? await api('status()') : null;
   const startGold = before?.gold ?? null;
   // The dragon's hall has its own button once the dragon is ready; try it every sixth siege.
-  const dragon = before?.dragon && history.length % 6 === 5 && await click('[data-act=dragon]');
-  if (dragon) log('挑戰龍之側廳');
+  const dragon = config.autoDragon !== false && before?.dragon && history.length % 6 === 5 && await click('[data-act=dragon]');
+  if (dragon) log(t('挑戰龍之側廳', 'Challenging the dragon hall'));
   else if (!await click('[data-act=start]')) throw new Error('start button not found');
   await sleep(3000);
   if (!await captured()) throw new Error('hook did not capture the battle (game updated?)');
-  activity = '圍攻中';
+  activity = () => t('圍攻中', 'Under siege');
   const began = Date.now(), samples = [];
   const goldBefore = startGold ?? (await api('status()')).gold;
-  let reason = '國王陣亡', lastStatus, paused = 0;
+  let reason = null, lastStatus, paused = 0;
   const elapsed = () => (Date.now() - began - paused) / 60000;
   while (!existsSync(path('stop')) && mode !== 'stop') {
     if (mode === 'pause') { paused += await holdSiege(); continue; }
@@ -276,7 +290,7 @@ async function siege(step) {
     if (halted() || !lastStatus) continue;
     samples.push({ minutes: elapsed(), gold: lastStatus.gold });
     const retreat = config.autoAim && shouldRetreat(samples, config);
-    if (retreat) { reason = retreat; log(`撤退：${retreat}`); await endSiege(); break; }
+    if (retreat) { reason = retreat; log(t(`撤退：${retreat}`, `Retreat: ${retreat}`)); await endSiege(); break; }
   }
   const cut = existsSync(path('stop')) || mode === 'stop';
   if (cut) await endSiege();
@@ -285,16 +299,18 @@ async function siege(step) {
   for (const line of await api('claim()')) log(line);
   if (cut) return; // a cut-short siege is not a stage sample
   const minutes = elapsed();
+  reason ??= t('國王陣亡', 'the king fell');
   const gold = (await api('status()')).gold - goldBefore;
   const run = { step: dragon ? 'dragon' : step, speed: config.gameSpeed, save: before.save, rating: before.rating, minutes: +minutes.toFixed(2), gold, goldPerMinute: +(gold / minutes).toFixed(1), reason };
   history.push(run);
   appendFileSync(historyFile, JSON.stringify(run) + '\n');
   const stat = lastStatus?.stat;
-  log(`第 ${step + 1} 關結束：${run.minutes} 分，+${gold} 金（${run.goldPerMinute}/分），${reason}`
-    + (stat ? `；優先怪瞄準 ${stat.priority}/${stat.aims}${stat.errors ? `；錯誤 ${stat.errors} ${stat.lastError}` : ''}` : ''));
+  log(t(`第 ${step + 1} 關結束：${run.minutes} 分，+${gold} 金（${run.goldPerMinute}/分），${reason}`,
+    `Stage ${step + 1} over: ${run.minutes} min, +${gold} gold (${run.goldPerMinute}/min), ${reason}`)
+    + (stat ? t(`；優先怪瞄準 ${stat.priority}/${stat.aims}`, `; priority aim ${stat.priority}/${stat.aims}`) + (stat.errors ? t(`；錯誤 ${stat.errors} ${stat.lastError}`, `; errors ${stat.errors} ${stat.lastError}`) : '') : ''));
 }
 
-log(`KDRBot ${VERSION} 啟動 - Created by QQ7 ❤️`);
+log(t(`KDRBot ${VERSION} 啟動 - Created by QQ7 ❤️`, `KDRBot ${VERSION} started - Created by QQ7 ❤️`));
 await watchRace();
 if (await inBattle()) await endSiege();
 while (!existsSync(path('stop'))) {
@@ -302,13 +318,13 @@ while (!existsSync(path('stop'))) {
   try {
     await applyMode();
     if (mode !== 'run') {
-      if (!racing) activity = mode === 'pause' ? '已暫停' : '已停止';
+      if (!racing) activity = mode === 'pause' ? () => t('已暫停', 'Paused') : () => t('已停止', 'Stopped');
       await sleep(500);
       continue;
     }
     if (!await toArmory()) {
       if (await inBattle()) await endSiege();
-      else { log('不認得的畫面，等待中'); await sleep(10_000); }
+      else { log(t('不認得的畫面，等待中', 'Unknown screen, waiting')); await sleep(10_000); }
       continue;
     }
     let step = 0;
@@ -322,7 +338,7 @@ while (!existsSync(path('stop'))) {
       step = pick.step;
       if (step !== start) await api(`setStage(${step})`);
       stageText = `${step + 1}/${home + 1}`;
-      log(`選第 ${step + 1} 關（共 ${home + 1} 關）：${pick.why}`);
+      log(t(`選第 ${step + 1} 關（共 ${home + 1} 關）：${pick.why}`, `Playing stage ${step + 1} of ${home + 1}: ${pick.why}`));
       await siege(step);
     } else {
       // First siege only teaches the bot where the game objects are.
@@ -330,19 +346,19 @@ while (!existsSync(path('stop'))) {
       await sleep(3000);
       if (!await captured()) throw new Error('hook did not capture the battle (game updated?)');
       await noteLesson();
-      if (tutorial !== LESSONS.aim && !(await api('status()')).fresh) await endSiege();
+      if (tutorial !== 'aim' && !(await api('status()')).fresh) await endSiege();
       else {
-        log('第一場是投擲教學，讓它打完');
+        log(t('第一場是投擲教學，讓它打完', 'The first siege teaches throwing; letting it finish'));
         while (await inBattle() && !existsSync(path('stop'))) await sleep(1000);
       }
     }
   } catch (error) {
-    log(`出錯，30 秒後重試：${error.message.split('\n')[0]}`);
+    log(t(`出錯，30 秒後重試：${error.message.split('\n')[0]}`, `Error, retrying in 30 s: ${error.message.split('\n')[0]}`));
     await sleep(30_000);
   }
 }
 await game.evaluate('clearInterval(window.__kdrTimer); window.__kdrPaused = true'); // hands the mouse back
-log('使用者停止');
+log(t('使用者停止', 'Stopped by the user'));
 rmSync(path('bot.pid'), { force: true });
 rmSync(path('stop'), { force: true });
 process.exit(0);

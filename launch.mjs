@@ -3,6 +3,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { connect } from './cdp.mjs';
+import { t } from './i18n.mjs';
 
 export const EXE = process.env.KDR_EXE
   || 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\King Dies Rich\\King Dies Rich.exe';
@@ -16,7 +17,7 @@ const running = () => execFileSync('tasklist', ['/FI', 'IMAGENAME eq King Dies R
 async function closeGame() {
   try { execFileSync('taskkill', ['/IM', 'King Dies Rich.exe'], { windowsHide: true, stdio: 'ignore' }); } catch { /* reported below */ }
   for (let i = 0; i < 20 && running(); i++) await sleep(1000);
-  if (running()) throw new Error('遊戲關不掉，請手動關閉後再啟動');
+  if (running()) throw new Error(t('遊戲關不掉，請手動關閉後再啟動', 'The game would not close; close it yourself and start again'));
 }
 
 export async function attach({ mute = true, onRestart = () => {} } = {}) {

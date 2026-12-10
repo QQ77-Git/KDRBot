@@ -18,7 +18,7 @@ if (process.argv[2] === 'fuse') {
   writeFileSync(process.argv[3], exe);
 } else {
   // The modules are few and plain, so each becomes a function returning its exports.
-  const modules = ['cdp', 'hook', 'launch', 'strategy', 'panel', 'bot'];
+  const modules = ['i18n', 'cdp', 'hook', 'launch', 'strategy', 'panel', 'bot'];
   const wrap = name => {
     const names = [];
     const code = text(`${name}.mjs`)
