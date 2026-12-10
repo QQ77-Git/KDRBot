@@ -1,4 +1,4 @@
-# KDRBot 1.0.0
+# KDRBot
 
 **King Dies Rich** 自動遊玩 bot（Steam 版）／An auto player for **King Dies Rich** (Steam version).
 
