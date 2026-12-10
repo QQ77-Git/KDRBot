@@ -50,7 +50,7 @@ Created by QQ7 ❤️
 | ---------------- | ------------------- | --------------------------------------- |
 | autoAim          | true                | 自動戰鬥。false = 自己打，bot 只管養成與開場            |
 | gameSpeed        | 1                   | 遊戲速度倍率，大於 1 才會加速。加速可能被檢測（聯賽可能標記）        |
-| priority         | 見下方                 | 優先攻擊的怪物，數字越大越優先；刪掉的怪物不特別處理。石像鬼（gargoyle）只在俯衝蓄力時打 |
+| priority         | 見下方                 | 優先攻擊的怪物，數字越大越優先；刪掉的怪物不特別處理。石像鬼（gargoyle）只在俯衝蓄力時優先打（打中可中斷俯衝），其他時間交給自動瞄準 |
 | bossPriority | ["gargoyle", "candle_bearer", "marauder"] | 首領在場時仍照 `priority` 追打的怪物 |
 | chaseMinHealth   | 0.5                 | 生命低於此比例時不追劫掠者（marauder）                 |
 | minSiegeMinutes  | 6                   | 一場至少打幾分鐘才考慮撤退                           |
@@ -118,7 +118,7 @@ Restart the bot to apply changes. `config.json` must sit beside `KDRBot.exe`; ed
 | --- | --- | --- |
 | autoAim | true | Fight automatically. false = you fight, the bot only manages progress |
 | gameSpeed | 1 | Game speed multiplier; only values above 1 speed up. Speeding up may be detected (a league may flag you) |
-| priority | see below | Monsters to attack first, higher wins; removed ones get no special handling. A gargoyle is attacked only while it draws back to dive |
+| priority | see below | Monsters to attack first, higher wins; removed ones get no special handling. A gargoyle gets priority only while it draws back to dive (a hit then stops the dive); otherwise automatic aiming decides |
 | bossPriority | ["gargoyle", "candle_bearer", "marauder"] | Monsters from `priority` still attacked while a boss is on the field |
 | chaseMinHealth | 0.5 | Do not chase the marauder below this share of health |
 | minSiegeMinutes | 6 | Earliest minute a siege may be abandoned |
