@@ -254,20 +254,41 @@
     log.push(result.ok ? `賣掉 ${junk.length} 件用不到的裝備，+${m.state.gold - before} 金` : `販賣失敗：${result.message}`);
   };
 
-  // Forges the cheapest worn item while the forging fund lasts. Returns the gold spent.
-  const forge = (log, budget) => {
+  // Rating gained per gold by changing one record of the save, leaving it as it was.
+  const rate = (key, id, cost) => {
+    const state = model().state, kept = state[key], now = score();
+    state[key] = { ...kept, [id]: (kept?.[id] || 0) + 1 };
+    try { return (score() - now) / cost; } finally { state[key] = kept; }
+  };
+  // The next blow on each worn place, best value first. The game keeps forging on the place, not the
+  // item; where it does not, the cheapest comes first.
+  const forgeOptions = () => {
     const m = model();
-    let spent = 0;
-    for (let i = 0; i < 50 && m.canUpgrade(); i++) {
-      const next = Object.values(m.state.equipment).filter(Boolean)
-        .map(id => ({ id, cost: m.getUpgradeCost(id) }))
-        .filter(x => Number.isFinite(x.cost) && x.cost !== null && x.cost <= Math.min(budget - spent, m.state.gold))
-        .sort((a, b) => a.cost - b.cost)[0];
-      if (!next || !m.upgradeItem(next.id).ok) break;
-      spent += next.cost;
-      log.push(`鍛造 ${m.getItem(next.id).name}（身上最便宜的一件），${next.cost} 金`);
+    if (!m.canUpgrade()) return [];
+    return Object.entries(m.state.equipment).filter(([, id]) => id)
+      .map(([slot, id]) => ({ id, cost: m.getUpgradeCost(id), kind: slot.replace(/\d$/, '') }))
+      .filter(x => Number.isFinite(x.cost) && x.cost > 0)
+      .map(x => ({ ...x, rate: m.forgesKinds ? rate('forgePlus', x.kind, x.cost) : 0 }))
+      .sort((a, b) => b.rate - a.rate || a.cost - b.cost);
+  };
+
+  // Forges the best-value place while the money lasts. `extra` is Kingdom money, used only for blows
+  // worth more than `floor`, the value of the Kingdom level put off for them, and is used first.
+  // Returns the gold taken from the forging fund.
+  const forge = (log, budget, extra = 0, floor = 0) => {
+    const m = model();
+    let fund = budget, spare = extra;
+    for (let i = 0; i < 50; i++) {
+      const next = forgeOptions()[0];
+      if (!next) break;
+      const usable = next.rate > floor ? spare : 0;
+      if (next.cost > Math.min(fund + usable, m.state.gold) || !m.upgradeItem(next.id).ok) break;
+      const taken = Math.min(usable, next.cost);
+      spare -= taken;
+      fund -= next.cost - taken;
+      log.push(`鍛造 ${m.getItem(next.id).name}（每金幣戰力最高的部位），${next.cost} 金`);
     }
-    return spent;
+    return budget - fund;
   };
 
   // Smith's random piece for a chosen place, once the Forge is built. Places take turns.
@@ -297,27 +318,67 @@
   };
 
   // The Hoard (shards): new legendaries are forged, owned ones are ranked up by buying copies.
-  // Each option is weighed as (how much the king uses it) x (power gained) / (shards it takes).
+  // A rank-up the power rating can see is weighed by rating gained per shard. A spare piece is only
+  // ranked up when the shards in hand lift it above what the king uses now.
   const hoardId = item => item.legendaryId ?? item.setPieceId ?? item.templateId;
+  // {k, gain} for buying k copies; null if that would not pay off; undefined if the rating cannot see it.
+  const rankValue = (c, shards) => {
+    const m = model(), state = m.state, kept = state.royal.copies, worn = state.equipment;
+    const trials = [];
+    if (c.kind === 'gem') {
+      if ((m.getThrone().legend ?? []).includes(c.id)) trials.push(worn);
+    } else for (const item of state.inventory.filter(i => hoardId(i) === c.id)) {
+      if (Object.values(worn).includes(item.id)) trials.push(worn);
+      else for (const slot of slotsFor(item)) trials.push({ ...worn, [slot]: item.id });
+    }
+    if (!trials.length) return;
+    const inUse = trials.includes(worn), best = () => Math.max(...trials.map(scoreWith));
+    try {
+      const now = score(), before = best();
+      let k = c.need, seen = false;
+      for (let rank = 0; rank < 5; rank++) {
+        if (!inUse && k * c.shards > shards) break;
+        state.royal.copies = { ...kept, [c.id]: (kept?.[c.id] ?? 0) + k };
+        const after = best(), floor = Math.max(before, now);
+        if (after > before + 1e-9) seen = true;
+        if (after > floor + (inUse ? 1e-9 : 0.002)) return { k, gain: after - floor };
+        if (inUse) break;
+        const further = m.getEconomy().catalog.find(x => x.id === c.id).need;
+        if (!(further > 0)) break;
+        k += further;
+      }
+      return seen || (!inUse && k * c.shards > shards) ? null : undefined;
+    } catch { return undefined; } finally { state.royal.copies = kept; }
+  };
+  // Estimate: (how much the king uses it) x (power gained) / (shards it takes). It decides between forging
+  // something new and ranking up; among rank-ups those with a visible gain come first.
   const hoardChoice = () => {
     const m = model();
     const worn = Object.values(m.state.equipment).filter(Boolean).map(id => m.getItem(id));
     const wornIds = new Set([...worn.map(hoardId), ...(m.getThrone().legend ?? []).filter(Boolean)]);
     const schools = new Set(worn.map(item => item.school?.id).filter(Boolean));
     const use = c => wornIds.has(c.id) ? 1 : schools.has(c.school) ? 0.3 : 0.1;
-    return (m.getEconomy().catalog ?? []).flatMap(c => {
+    const shards = m.getEconomy().shards;
+    const options = (m.getEconomy().catalog ?? []).flatMap(c => {
       if (c.found) {
-        const gain = Math.log(c.nextFactor / c.factor), left = c.need - (c.copies % c.need || 0);
-        return gain > 0 && left > 0 ? [{ c, rankUp: true, use: use(c), worth: use(c) * gain / (left * c.shards) }] : [];
+        // `need` is the number of copies still missing for the next rank.
+        const gain = Math.log(c.nextFactor / c.factor);
+        if (!(gain > 0 && c.need > 0)) return [];
+        const value = rankValue(c, shards), estimate = use(c) * gain / (c.need * c.shards);
+        if (value === null) return [];
+        if (value) return [{ c, rankUp: true, tier: 2, use: 1, estimate, worth: value.gain / (value.k * c.shards) }];
+        return [{ c, rankUp: true, tier: 1, use: use(c), estimate, worth: estimate }];
       }
       // A thing not yet owned counts as one whole step.
-      return m.canForgeHoardItem(c.id) === true ? [{ c, rankUp: false, use: use(c), worth: use(c) / c.shards }] : [];
-    }).sort((a, b) => b.worth - a.worth)[0];
+      return m.canForgeHoardItem(c.id) === true ? [{ c, rankUp: false, tier: 0, use: use(c), worth: use(c) / c.shards }] : [];
+    }).sort((a, b) => b.tier - a.tier || b.worth - a.worth);
+    const rankUp = options.find(o => o.rankUp), forge = options.find(o => !o.rankUp);
+    return forge && !(rankUp?.estimate >= forge.worth) ? forge : rankUp;
   };
   const legendary = log => {
     const m = model();
     if (!config.forgeLegendary) return;
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 30; i++) {
       const next = hoardChoice();
       if (!next) return;
       const shards = m.getEconomy().shards;
@@ -326,6 +387,7 @@
       const result = next.rankUp ? m.forgeCopy(next.c.id) : m.forgeLegendary(next.c.id);
       if (!result.ok) { log.push(`珍藏殿失敗：${result.message}`); return; }
       log.push(next.rankUp ? `珍藏殿升階 ${next.c.id}（複製一份，${next.c.shards} 碎片）` : `珍藏殿鍛造 ${next.c.id}，${next.c.shards} 碎片`);
+      equipBest(log);
     }
   };
 
@@ -350,20 +412,31 @@
   };
 
   // Next building of the ranked order. A purchase attempted with an empty purse fails
-  // without side effects and names the price.
+  // without side effects and names the price. A level whose gain the rating can see, but which gives
+  // less per gold than forging, is put off. One the rating cannot see is bought in its turn.
   const kingdomNext = () => {
     const m = model(), state = m.state;
     const nodes = Object.fromEntries(m.getKingdomNodes().map(n => [n.id, n]));
     const choice = (id, cost) => ({ id, cost, name: nodes[id].name, level: (state.kingdom[id] || 0) + 1 });
+    const forging = forgeOptions()[0]?.rate ?? 0;
+    let floor = 0, deferred = null;
+    const putOff = (id, cost) => {
+      const value = rate('kingdom', id, cost);
+      if (!(value > 1e-12 && value < forging)) return false;
+      if (value > floor) { floor = value; deferred = nodes[id].name; }
+      return true;
+    };
+    const answer = next => ({ next, floor, deferred });
     for (const step of config.kingdomOrder) {
       const [id, target] = step.split(':');
       if (!nodes[id] || (state.kingdom[id] || 0) >= Number(target)) continue;
       const cost = price(id);
-      if (cost) return choice(id, cost);
+      if (cost && !putOff(id, cost)) return answer(choice(id, cost));
     }
     // The order is finished: take the cheapest level that is left.
-    return Object.keys(nodes).map(id => ({ id, cost: price(id) })).filter(x => x.cost)
-      .sort((a, b) => a.cost - b.cost).map(x => choice(x.id, x.cost))[0] ?? null;
+    const cheapest = Object.keys(nodes).map(id => ({ id, cost: price(id) })).filter(x => x.cost)
+      .sort((a, b) => a.cost - b.cost).find(x => !putOff(x.id, x.cost));
+    return answer(cheapest ? choice(cheapest.id, cheapest.cost) : null);
   };
 
   // Rewards and looks that need no judgement. One failing must not stop the others.
@@ -476,8 +549,8 @@
       claim(log); gems(log); extras(log); equipBest(log); buyMarket(log); equipBest(log); sellJunk(log);
       return log;
     },
-    spend(forgeFund, gambleFund) {
-      const log = [], forged = forge(log, forgeFund), gambled = gamble(log, gambleFund);
+    spend(forgeFund, gambleFund, extra, floor) {
+      const log = [], forged = forge(log, forgeFund, extra, floor), gambled = gamble(log, gambleFund);
       legendary(log); equipBest(log);
       return { log, forged, gambled };
     },

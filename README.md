@@ -32,8 +32,8 @@ Created by QQ7 ❤️
 | 項目   | 做法                                              |
 | ---- | ----------------------------------------------- |
 | 戰鬥   | 自動瞄準與投擲，加上怪物優先順序；自動遊玩時滑鼠不影響瞄準                   |
-| 王國升級 | 照 `kingdom-order.json` 的固定順序                    |
-| 裝備   | 依傷害（權重 2 倍）、堅韌、金幣加成換裝；鍛造、賭裝（最弱部位優先）、販賣；珍藏殿鍛造與升階，拿到新傳奇會進珍藏殿看一次 |
+| 王國升級 | 照 `kingdom-order.json` 的順序；戰力增加量比不上鍛造的節點先讓給鍛造                    |
+| 裝備   | 依傷害（權重 2 倍）、堅韌、金幣加成換裝；鍛造（挑每金幣戰力最高的部位）、賭裝（最弱部位優先）、販賣；珍藏殿鍛造與升階（依每碎片實際提升的戰力挑選，備用傳奇升階後能贏過身上裝備就升並換上），拿到新傳奇會進珍藏殿看一次 |
 | 市場   | 評分提升 3% 以上，且每金幣傷害達下一級 Royal Armament 的一半才買      |
 | 寶石   | 合成、鑲王座、傳奇王座寶石、賣備用寶石                             |
 | 領獎   | 離線金幣、寶庫、金幣堆、周目禮物、信件、名人堂碎片                       |
@@ -68,7 +68,7 @@ Created by QQ7 ❤️
 
 priority 預設：gargoyle 105、marauder 100、candle_bearer 95、shaman 90、ghoul 80、spitter 70、sporecap 60、hornet 30。
 
-**`kingdom-order.json`**：王國購買順序。每項是 `節點代號:目標等級`，例如 `"m2:4"` 表示把 m2 升到 4 級。由前往後買，錢不夠就存；清單買完後改買最便宜的。
+**`kingdom-order.json`**：王國購買順序。每項是 `節點代號:目標等級`，例如 `"m2:4"` 表示把 m2 升到 4 級。由前往後買，錢不夠就存；清單買完後改買最便宜的。算得出戰力提升的節點，若每金幣效益不如鍛造，會先鍛造；收入、解鎖等算不出的節點照順序買。
 
 ### 注意
 - 遊戲執行時本機 `127.0.0.1:9222` 開著除錯埠，本機其他程式也能控制遊戲。
@@ -100,8 +100,8 @@ To build it yourself (Node.js 22 or newer): `.\build.ps1`
 | Area | Behaviour |
 | --- | --- |
 | Combat | Automatic aiming and throwing plus monster priorities; your mouse does not move the aim while the bot plays |
-| Kingdom | Fixed purchase order from `kingdom-order.json` |
-| Gear | Equips by damage (weighted twice), toughness and gold bonus; forges, gambles for the weakest slot first, sells; forges and ranks up Hoard items, visits the Hoard after getting a new one |
+| Kingdom | Order from `kingdom-order.json`; a node that adds less power per gold than forging gives way to the Forge |
+| Gear | Equips by damage (weighted twice), toughness and gold bonus; forges the place with the most power per gold, gambles for the weakest slot first, sells; forges and ranks up Hoard items (picked by real power gained per shard; a spare legendary is ranked up and worn when that beats the equipped one), visits the Hoard after getting a new one |
 | Market | Buys at 3% or better, if damage per gold is at least half that of the next Royal Armament level |
 | Gems | Merging, throne sockets, legendary throne gems, selling spares |
 | Rewards | Offline gold, vault, gold piles, circle gift, letters, Hall of Fame shards |
@@ -136,7 +136,7 @@ Restart the bot to apply changes. `config.json` must sit beside `KDRBot.exe`; ed
 
 Default priority: gargoyle 105, marauder 100, candle_bearer 95, shaman 90, ghoul 80, spitter 70, sporecap 60, hornet 30.
 
-**`kingdom-order.json`**: Kingdom purchase order. Each entry is `node:target level`, so `"m2:4"` raises m2 to level 4. Bought front to back, saving up when short; after the list the cheapest node is bought.
+**`kingdom-order.json`**: Kingdom purchase order. Each entry is `node:target level`, so `"m2:4"` raises m2 to level 4. Bought front to back, saving up when short; after the list the cheapest node is bought. A node with a measurable power gain waits while forging gives more per gold; income and unlock nodes are bought in order.
 
 ### Notes
 - While the game runs, a debug port is open on `127.0.0.1:9222`; other local programs could control the game.

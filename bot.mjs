@@ -9,7 +9,7 @@ import { installHook } from './hook.mjs';
 import { startPanel, openWindow } from './panel.mjs';
 import { chooseStage, shouldRetreat } from './strategy.mjs';
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 const here = import.meta.dirname;
 const path = name => join(here, name);
 if (process.argv.includes('--help') || process.argv.includes('--version')) {
@@ -188,10 +188,13 @@ async function manage() {
   funds.forge = status.canForge ? Math.min(status.gold, funds.forge + income * config.forgeShare) : 0;
   funds.gamble = status.canGamble ? Math.min(status.gold - funds.forge, funds.gamble + income * config.gambleShare) : 0;
 
-  // The Kingdom takes everything outside the two purses, strictly in the ranked order.
+  // The Kingdom takes everything outside the two purses, in the ranked order. A level worth less per
+  // gold than forging gives its turn to the Forge.
   let free = status.gold - funds.forge - funds.gamble;
+  let floor = 0, deferred = null;
   for (let i = 0; i < 40; i++) {
-    const next = await api('kingdomNext()');
+    const answer = await api('kingdomNext()'), next = answer.next;
+    ({ floor, deferred } = answer);
     if (!next) break;
     if (next.cost > free) { log(`王國存錢中：下一個 ${next.name} Lv${next.level} 要 ${next.cost} 金，目前可用 ${Math.floor(free)}`); break; }
     const result = await api(`buyKingdom(${JSON.stringify(next.id)})`);
@@ -200,7 +203,9 @@ async function manage() {
     log(`王國升級 ${next.name} Lv${next.level}，${next.cost} 金`);
   }
 
-  const spent = await api(`spend(${funds.forge}, ${funds.gamble})`);
+  const extra = floor ? Math.max(0, free) : 0;
+  if (deferred) log(`王國 ${deferred} 每金幣效益不如鍛造，先鍛造`);
+  const spent = await api(`spend(${funds.forge}, ${funds.gamble}, ${extra}, ${floor})`);
   for (const line of spent.log) log(line);
   funds.forge -= spent.forged;
   funds.gamble -= spent.gambled;
