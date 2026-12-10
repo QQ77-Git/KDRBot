@@ -9,7 +9,7 @@ import { installHook } from './hook.mjs';
 import { startPanel, openWindow } from './panel.mjs';
 import { chooseStage, shouldRetreat } from './strategy.mjs';
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 const here = import.meta.dirname;
 const path = name => join(here, name);
 if (process.argv.includes('--help') || process.argv.includes('--version')) {

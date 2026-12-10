@@ -89,6 +89,8 @@
     const bot = window.__kdr;
     if (!bot) return;
     if (isRace()) return release(bot.view?.loop); // never play race / leaderboard modes
+    const live = bot.view?.sim;
+    if (live) sims.template = { Sim: live.constructor, modeDefinition: live.mode, encounter: live.encounter, beaten: live.beaten };
     // 'School awakened' and rank-up scenes freeze the siege until clicked.
     if (driving()) document.querySelector('.rank-cer:not(.is-going)')?.click();
     // Losing window focus pauses the game; a running bot resumes it.
@@ -117,6 +119,87 @@
   };
   const slotsFor = item => Object.keys(model().state.equipment).filter(id => id.replace(/\d$/, '') === item.slot);
 
+  // ---- Simulated sieges ----
+  // The game's power rating is blind to most of what legendary things do, so choices that involve one are
+  // settled by playing sieges unseen, with the same seeds on both sides. They run a few milliseconds at a
+  // time beside the real game. A verdict is kept until the things compared or the starting hall change.
+  const SEEDS = [11, 22, 33, 44, 55, 66], SIM_MARGIN = 1.05, SIM_CAP = 900, VERDICTS = 'kdrbot-verdicts';
+  clearTimeout(window.__kdrSimTimer);
+  const sims = { queue: [], template: null, notes: [], timer: null };
+  const verdicts = () => { try { return JSON.parse(localStorage.getItem(VERDICTS)) ?? {}; } catch { return {}; } };
+  const keep = (key, value) => {
+    const all = Object.entries(verdicts()).filter(([k]) => k !== key).slice(-199);
+    localStorage.setItem(VERDICTS, JSON.stringify(Object.fromEntries([...all, [key, value]])));
+  };
+  const schedule = delay => {
+    if (sims.timer !== null || !sims.queue.length) return;
+    sims.timer = window.__kdrSimTimer = setTimeout(slice, delay);
+  };
+  const slice = () => {
+    sims.timer = null;
+    const job = sims.queue[0];
+    if (!job) return;
+    if (racing() || window.__kdrPaused) return schedule(1000);
+    try {
+      const side = job.done % 2, seed = SEEDS[job.done >> 1], build = job.builds[side];
+      if (!job.run) {
+        const { Sim, ...options } = sims.template;
+        const s = new Sim({ ...options, build, seed, procSeed: seed + 7 });
+        s.start();
+        if (job.start) s.beginIn(job.start.hall, job.start.clock);
+        job.run = { s, from: s.time, next: 0 };
+      }
+      const run = job.run, s = run.s, began = performance.now();
+      const going = () => s.state === 'running' && s.time - run.from < SIM_CAP;
+      while (going() && performance.now() - began < 8) {
+        if (s.time >= run.next) { const aim = window.__kdr.aim(s); if (aim) s.setAim(aim.x, aim.y); run.next = s.time + 0.1; }
+        s.step(1 / 30);
+      }
+      if (!going()) {
+        job.totals[side] += s.report.kills * (1 + (build.enemyGoldBonus || 0));
+        job.run = null;
+        if (++job.done === SEEDS.length * 2) {
+          sims.queue.shift();
+          const means = Object.fromEntries(job.tags.map((tag, i) => [tag, job.totals[i] / SEEDS.length]));
+          keep(job.key, means);
+          sims.notes.push(`模擬完成：${job.tags.map((tag, i) => `${job.names[i]} 平均擊殺 ${Math.round(means[tag])}`).join('，')}`);
+        }
+      }
+    } catch (error) {
+      sims.queue.shift();
+      keep(job.key, Object.fromEntries(job.tags.map(tag => [tag, 0])));
+      sims.notes.push(`模擬失敗：${error.message}`);
+    }
+    schedule(8);
+  };
+  // Is `other` clearly better than `now`? Each side is {tag, name, build()}. Returns null while unknown.
+  const compare = (now, other) => {
+    const start = model().siegeStart?.() ?? null;
+    const key = [...[now.tag, other.tag].sort(), start?.hall ?? 0].join('|');
+    const known = verdicts()[key];
+    if (known) {
+      const ratio = known[now.tag] > 0 ? known[other.tag] / known[now.tag] : 0;
+      return { better: ratio > SIM_MARGIN, ratio };
+    }
+    if (sims.template && !sims.queue.some(job => job.key === key)) {
+      sims.queue.push({ key, start, tags: [now.tag, other.tag], names: [now.name, other.name], builds: [now.build(), other.build()], totals: [0, 0], done: 0, run: null });
+      schedule(8);
+    }
+    return null;
+  };
+  const notes = log => { log.push(...sims.notes.splice(0)); };
+
+  const special = item => !!item && ['unique', 'set'].includes(item.rarity);
+  const hoardId = item => item.legendaryId ?? item.setPieceId ?? item.templateId;
+  const itemTag = item => special(item) ? `${hoardId(item)}@${model().state.royal?.copies?.[hoardId(item)] ?? 0}` : item.id;
+  // The king as he would be with this equipment and these ranks.
+  const wearing = (equipment, copies) => () => {
+    const state = model().state, kept = state.equipment, ranks = state.royal?.copies;
+    state.equipment = equipment;
+    if (copies) state.royal.copies = copies;
+    try { return model().getBuild(); } finally { state.equipment = kept; if (copies) state.royal.copies = ranks; }
+  };
+
   const equipBest = log => {
     const m = model();
     for (let pass = 0; pass < 20; pass++) {
@@ -125,14 +208,20 @@
         const equipment = m.state.equipment;
         if (Object.values(equipment).includes(item.id)) continue;
         for (const slot of slotsFor(item)) {
-          const value = scoreWith({ ...equipment, [slot]: item.id });
-          if (value > bestScore) { best = { item, slot }; bestScore = value; }
+          const next = { ...equipment, [slot]: item.id }, value = scoreWith(next);
+          const worn = equipment[slot] ? m.getItem(equipment[slot]) : null, mine = m.getItem(item.id);
+          // A legendary or set piece on either side: the rating screens, a simulation decides.
+          if (worn && (special(mine) || (special(worn) && value > bestScore))) {
+            const answer = compare({ tag: itemTag(worn), name: worn.name, build: wearing(equipment) },
+              { tag: itemTag(mine), name: mine.name, build: wearing(next) });
+            if (answer?.better) { best = { item, slot, simulated: answer.ratio }; bestScore = Infinity; }
+          } else if (value > bestScore) { best = { item, slot }; bestScore = value; }
         }
       }
       if (!best) return;
       const gain = bestScore - score();
       if (!m.equip(best.item.id, best.slot).ok) return;
-      log.push(`換裝 ${best.slot}：${best.item.name}（綜合戰力 +${(gain * 100).toFixed(1)}%）`);
+      log.push(`換裝 ${best.slot}：${best.item.name}（${best.simulated ? `模擬擊殺 +${((best.simulated - 1) * 100).toFixed(0)}%` : `綜合戰力 +${(gain * 100).toFixed(1)}%`}）`);
     }
   };
 
@@ -177,40 +266,42 @@
     return trial;
   };
 
-  // Gold holes take a legendary gem or a normal one. Every round the two are weighed again, so a better
-  // find replaces what is there. A legendary whose effect the power rating cannot see counts above a
-  // normal gem and below any legendary it can see.
+  // Gold holes take a legendary gem or a normal one. An empty hole is filled at once by rating; what is
+  // already there only gives way when simulated sieges say the other is clearly better.
   const legendGems = log => {
     const m = model();
     for (let socket = 0; socket < (m.getThrone().gold ?? 0); socket++) {
       const state = m.state, throne = state.throne, legends = state.royal.legendGems;
       const set = m.getThrone().legend ?? [];
-      const rate = (legend, gem) => {
-        const trial = Array.from({ length: m.getThrone().gold }, (_, i) => (i === socket ? legend : set[i]) ?? null);
-        state.royal.legendGems = trial;
-        state.throne = withGem(state, socket, gem);
-        try { return score(); } finally { state.royal.legendGems = legends; state.throne = throne; }
+      const under = (option, read) => {
+        state.royal.legendGems = Array.from({ length: m.getThrone().gold }, (_, i) => (i === socket ? option.id : set[i]) ?? null);
+        state.throne = withGem(state, socket, option.gem);
+        try { return read(); } finally { state.royal.legendGems = legends; state.throne = throne; }
       };
-      let options;
+      const side = option => ({
+        tag: option.id ? `${option.id}@${state.royal.copies?.[option.id] ?? 0}` : `${option.gem.type}${option.gem.tier}`,
+        name: option.id ?? `${option.gem.type} ${option.gem.tier} 階`,
+        build: () => under(option, () => m.getBuild()),
+      });
       try {
-        const empty = rate(null, null);
         const own = Array.isArray(throne) ? throne[socket] : null;
         const kept = typeof own === 'string' ? state.gems.find(g => g.id === own) : own;
-        const normal = [kept, ...state.gems].filter(Boolean).reduce((best, gem) => Math.max(best, rate(null, gem)), empty);
-        options = [{ id: null, tier: 1, value: normal }];
-        for (const entry of m.getEconomy().catalog.filter(c => c.kind === 'gem' && c.found && (c.id === set[socket] || !set.includes(c.id)))) {
-          const value = rate(entry.id, null);
-          if (value <= empty + 1e-9) options.push({ id: entry.id, tier: 2, value: entry.factor ?? 1 });
-          else options.push({ id: entry.id, tier: value > normal ? 3 : 0, value });
+        const normal = [kept, ...state.gems].filter(Boolean)
+          .map(gem => ({ id: null, gem, value: under({ id: null, gem }, score) })).sort((a, b) => b.value - a.value)[0];
+        const held = m.getEconomy().catalog.filter(c => c.kind === 'gem' && c.found && (c.id === set[socket] || !set.includes(c.id)))
+          .map(c => ({ id: c.id, gem: null }));
+        const current = set[socket] ? { id: set[socket], gem: null } : kept ? { id: null, gem: kept } : null;
+        let chosen = null;
+        if (!current) chosen = held[0] ?? null;
+        else for (const option of [normal, ...held].filter(Boolean)) {
+          if (option.id === current.id && (option.id || (option.gem.type === current.gem.type && option.gem.tier === current.gem.tier))) continue;
+          if (compare(side(current), side(option))?.better) { chosen = option; break; }
         }
-      } catch { continue; /* a gem the game cannot rate: leave the hole alone */ }
-      const now = options.find(o => o.id === (set[socket] ?? null));
-      const best = options.reduce((a, b) => (b.tier - a.tier || b.value - a.value) > 0 ? b : a);
-      // Only a real gain moves a gem, or two near equals would swap every round.
-      if (now && (best.tier < now.tier || (best.tier === now.tier && best.value <= now.value + 0.002))) continue;
-      if (best.id) {
-        if (m.setLegendGem(socket, best.id).ok) log.push(`王座金孔鑲入傳奇寶石 ${best.id}`);
-      } else if (set[socket] && m.takeLegendGem(socket).ok) log.push(`王座金孔取下傳奇寶石 ${set[socket]}，一般寶石較強`);
+        if (!chosen) continue;
+        if (chosen.id) {
+          if (m.setLegendGem(socket, chosen.id).ok) log.push(`王座金孔鑲入傳奇寶石 ${chosen.id}`);
+        } else if (set[socket] && m.takeLegendGem(socket).ok) log.push(`王座金孔取下傳奇寶石 ${set[socket]}，模擬中一般寶石較強`);
+      } catch { continue; /* a gem the game cannot weigh: leave the hole alone */ }
     }
   };
 
@@ -320,34 +411,33 @@
   // The Hoard (shards): new legendaries are forged, owned ones are ranked up by buying copies.
   // A rank-up the power rating can see is weighed by rating gained per shard. A spare piece is only
   // ranked up when the shards in hand lift it above what the king uses now.
-  const hoardId = item => item.legendaryId ?? item.setPieceId ?? item.templateId;
-  // {k, gain} for buying k copies; null if that would not pay off; undefined if the rating cannot see it.
+  // {k, gain} for buying k copies; null if that would not pay off (or is still being simulated);
+  // undefined if there is nothing to measure.
   const rankValue = (c, shards) => {
     const m = model(), state = m.state, kept = state.royal.copies, worn = state.equipment;
-    const trials = [];
-    if (c.kind === 'gem') {
-      if ((m.getThrone().legend ?? []).includes(c.id)) trials.push(worn);
-    } else for (const item of state.inventory.filter(i => hoardId(i) === c.id)) {
-      if (Object.values(worn).includes(item.id)) trials.push(worn);
-      else for (const slot of slotsFor(item)) trials.push({ ...worn, [slot]: item.id });
-    }
-    if (!trials.length) return;
-    const inUse = trials.includes(worn), best = () => Math.max(...trials.map(scoreWith));
+    const items = c.kind === 'gem' ? [] : state.inventory.filter(i => hoardId(i) === c.id);
+    const inUse = c.kind === 'gem' ? (m.getThrone().legend ?? []).includes(c.id) : items.some(i => Object.values(worn).includes(i.id));
+    const copies = { ...kept, [c.id]: (kept?.[c.id] ?? 0) + c.need };
     try {
-      const now = score(), before = best();
-      let k = c.need, seen = false;
-      for (let rank = 0; rank < 5; rank++) {
-        if (!inUse && k * c.shards > shards) break;
-        state.royal.copies = { ...kept, [c.id]: (kept?.[c.id] ?? 0) + k };
-        const after = best(), floor = Math.max(before, now);
-        if (after > before + 1e-9) seen = true;
-        if (after > floor + (inUse ? 1e-9 : 0.002)) return { k, gain: after - floor };
-        if (inUse) break;
-        const further = m.getEconomy().catalog.find(x => x.id === c.id).need;
-        if (!(further > 0)) break;
-        k += further;
+      if (inUse) {
+        const now = score();
+        state.royal.copies = copies;
+        const gain = score() - now;
+        return gain > 1e-9 ? { k: c.need, gain } : undefined;
       }
-      return seen || (!inUse && k * c.shards > shards) ? null : undefined;
+      if (!items.length) return;
+      // A spare piece: simulate wearing it at the next rank, if the shards for that are in hand.
+      if (c.need * c.shards > shards) return null;
+      let best = null;
+      for (const item of items) for (const slot of slotsFor(item)) {
+        const current = worn[slot] && m.getItem(worn[slot]);
+        if (!current) continue;
+        const mine = m.getItem(item.id);
+        const answer = compare({ tag: itemTag(current), name: current.name, build: wearing(worn) },
+          { tag: `${c.id}@${copies[c.id]}`, name: mine.name, build: wearing({ ...worn, [slot]: item.id }, copies) });
+        if (answer?.better && (!best || answer.ratio > best.ratio)) best = answer;
+      }
+      return best ? { k: c.need, gain: 2 * Math.log(best.ratio) } : null;
     } catch { return undefined; } finally { state.royal.copies = kept; }
   };
   // Estimate: (how much the king uses it) x (power gained) / (shards it takes). It decides between forging
@@ -546,7 +636,7 @@
     unseen: () => Object.entries(model().state.hoard ?? {}).filter(([id, rank]) => (model().state.hoardShown ?? {})[id] !== rank).map(([id]) => id),
     prepare() {
       const log = [];
-      claim(log); gems(log); extras(log); equipBest(log); buyMarket(log); equipBest(log); sellJunk(log);
+      notes(log); claim(log); gems(log); extras(log); equipBest(log); buyMarket(log); equipBest(log); sellJunk(log);
       return log;
     },
     spend(forgeFund, gambleFund, extra, floor) {

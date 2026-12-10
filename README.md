@@ -33,9 +33,9 @@ Created by QQ7 ❤️
 | ---- | ----------------------------------------------- |
 | 戰鬥   | 自動瞄準與投擲，加上怪物優先順序；自動遊玩時滑鼠不影響瞄準                   |
 | 王國升級 | 照 `kingdom-order.json` 的順序；戰力增加量比不上鍛造的節點先讓給鍛造                    |
-| 裝備   | 依傷害（權重 2 倍）、堅韌、金幣加成換裝；鍛造（挑每金幣戰力最高的部位）、賭裝（最弱部位優先）、販賣；珍藏殿鍛造與升階（依每碎片實際提升的戰力挑選，備用傳奇升階後能贏過身上裝備就升並換上），拿到新傳奇會進珍藏殿看一次 |
+| 裝備   | 依傷害（權重 2 倍）、堅韌、金幣加成換裝；鍛造（挑每金幣戰力最高的部位）、賭裝（最弱部位優先）、販賣；珍藏殿鍛造與升階（依每碎片實際提升的戰力挑選，備用傳奇升階後能贏過身上裝備就升並換上），拿到新傳奇會進珍藏殿看一次；牽涉傳奇、套裝時以背景模擬戰鬥決定要不要換 |
 | 市場   | 評分提升 3% 以上，且每金幣傷害達下一級 Royal Armament 的一半才買      |
-| 寶石   | 合成、鑲王座、傳奇王座寶石、賣備用寶石                             |
+| 寶石   | 合成、鑲王座、傳奇王座寶石（用背景模擬戰鬥比較）、賣備用寶石                             |
 | 領獎   | 離線金幣、寶庫、金幣堆、周目禮物、信件、名人堂碎片                       |
 | 選關   | 每關取樣後刷金幣/分鐘最高的；每 6 場推最高關；龍之側廳                   |
 | 教學   | 讀遊戲自己的教學步驟並照做                                   |
@@ -101,7 +101,7 @@ To build it yourself (Node.js 22 or newer): `.\build.ps1`
 | --- | --- |
 | Combat | Automatic aiming and throwing plus monster priorities; your mouse does not move the aim while the bot plays |
 | Kingdom | Order from `kingdom-order.json`; a node that adds less power per gold than forging gives way to the Forge |
-| Gear | Equips by damage (weighted twice), toughness and gold bonus; forges the place with the most power per gold, gambles for the weakest slot first, sells; forges and ranks up Hoard items (picked by real power gained per shard; a spare legendary is ranked up and worn when that beats the equipped one), visits the Hoard after getting a new one |
+| Gear | Equips by damage (weighted twice), toughness and gold bonus; forges the place with the most power per gold, gambles for the weakest slot first, sells; forges and ranks up Hoard items (picked by real power gained per shard; a spare legendary is ranked up and worn when that beats the equipped one), visits the Hoard after getting a new one; swaps involving legendary or set pieces and legendary gems are settled by simulated sieges run in the background |
 | Market | Buys at 3% or better, if damage per gold is at least half that of the next Royal Armament level |
 | Gems | Merging, throne sockets, legendary throne gems, selling spares |
 | Rewards | Offline gold, vault, gold piles, circle gift, letters, Hall of Fame shards |
