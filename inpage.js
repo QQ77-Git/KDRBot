@@ -51,7 +51,7 @@
       const urgent = priorityTarget(sim);
       const target = urgent ?? bot.quiet(() => bot.aim(sim));
       if (target) { sim.setAim(target.x, target.y); stat.aims++; if (urgent) stat.priority++; }
-      stat.target = urgent ? `優先怪：${urgent.definition.name}` : '遊戲內建瞄準';
+      stat.target = urgent ? `優先怪：${urgent.definition.name}` : '自動瞄準';
       if (bot.quiet(() => bot.act(bot.view))) stat.throws++;
     } catch (error) { stat.errors++; stat.lastError = String(error?.stack || error).slice(0, 400); }
     finally { window.__kdrActing = false; }
