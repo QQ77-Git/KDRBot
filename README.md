@@ -29,7 +29,7 @@ Created by QQ7 ❤️
 ### 功能
 | 項目   | 做法                                              |
 | ---- | ----------------------------------------------- |
-| 戰鬥   | 自動瞄準與投擲，加上怪物優先順序；自動遊玩時滑鼠不影響瞄準              |
+| 戰鬥   | 自動瞄準與投擲，加上怪物優先順序；自動遊玩時滑鼠不影響瞄準                   |
 | 王國升級 | 照 `kingdom-order.json` 的固定順序                    |
 | 裝備   | 依傷害（權重 2 倍）、堅韌、金幣加成換裝；鍛造、賭裝（最弱部位優先）、販賣；珍藏殿鍛造與升階 |
 | 市場   | 評分提升 3% 以上，且每金幣傷害達下一級 Royal Armament 的一半才買      |
@@ -43,24 +43,24 @@ Created by QQ7 ❤️
 
 **`config.json`**
 
-| 鍵                | 預設                  | 說明                                       |
-| ---------------- | ------------------- | ---------------------------------------- |
-| autoAim          | true                | 自動戰鬥。false = 自己打，bot 只管養成與開場             |
-| gameSpeed        | 1                   | 遊戲速度倍率，大於 1 才會加速                         |
+| 鍵                | 預設                  | 說明                                      |
+| ---------------- | ------------------- | --------------------------------------- |
+| autoAim          | true                | 自動戰鬥。false = 自己打，bot 只管養成與開場            |
+| gameSpeed        | 1                   | 遊戲速度倍率，大於 1 才會加速。加速可能被檢測（聯賽可能標記）        |
 | priority         | 見下方                 | 優先攻擊的怪物，數字越大越優先；刪掉的怪物不特別處理。首領出現時不套用優先順序 |
-| chaseMinHealth   | 0.5                 | 生命低於此比例時不追劫掠者（marauder）                  |
-| minSiegeMinutes  | 6                   | 一場至少打幾分鐘才考慮撤退                            |
-| maxSiegeMinutes  | 25                  | 一場最多幾分鐘                                  |
-| retreatRateRatio | 0.5                 | 金幣速率掉到本場高峰的這個比例就撤退                       |
-| pushEvery        | 6                   | 每幾場推一次最高關                                |
-| forgeShare       | 0.25                | 收入中存作鍛造基金的比例                             |
-| gambleShare      | 0.1                 | 收入中存作賭裝基金的比例，0 = 不賭                      |
-| forgeLegendary   | true                | 是否用碎片做珍藏殿鍛造與升階                           |
-| marketMinGain    | 0.03                | 市場商品至少提升這麼多評分才買（0.03 約 3%）               |
-| keepPerSlot      | 3                   | 每個部位保留最好的幾件                              |
-| sellRarities     | ["normal", "magic"] | 允許自動賣掉的稀有度；上鎖的不賣                         |
-| panel.port       | 8765                | 判斷視窗的本機連接埠                               |
-| panel.open       | true                | 啟動時自動開視窗                                 |
+| chaseMinHealth   | 0.5                 | 生命低於此比例時不追劫掠者（marauder）                 |
+| minSiegeMinutes  | 6                   | 一場至少打幾分鐘才考慮撤退                           |
+| maxSiegeMinutes  | 25                  | 一場最多幾分鐘                                 |
+| retreatRateRatio | 0.5                 | 金幣速率掉到本場高峰的這個比例就撤退                      |
+| pushEvery        | 6                   | 每幾場推一次最高關                               |
+| forgeShare       | 0.25                | 收入中存作鍛造基金的比例                            |
+| gambleShare      | 0.1                 | 收入中存作賭裝基金的比例，0 = 不賭                     |
+| forgeLegendary   | true                | 是否用碎片做珍藏殿鍛造與升階                          |
+| marketMinGain    | 0.03                | 市場商品至少提升這麼多評分才買（0.03 約 3%）              |
+| keepPerSlot      | 3                   | 每個部位保留最好的幾件                             |
+| sellRarities     | ["normal", "magic"] | 允許自動賣掉的稀有度；上鎖的不賣                        |
+| panel.port       | 8765                | 判斷視窗的本機連接埠                              |
+| panel.open       | true                | 啟動時自動開視窗                                |
 
 priority 預設：marauder 100、shaman 90、ghoul 80、spitter 70、sporecap 60、hornet 30。
 
@@ -112,7 +112,7 @@ Restart the bot to apply changes. `config.json` must sit beside `KDRBot.exe`; ed
 | Key | Default | Meaning |
 | --- | --- | --- |
 | autoAim | true | Fight automatically. false = you fight, the bot only manages progress |
-| gameSpeed | 1 | Game speed multiplier; only values above 1 speed up |
+| gameSpeed | 1 | Game speed multiplier; only values above 1 speed up. Speeding up may be detected (a league may flag you) |
 | priority | see below | Monsters to attack first, higher wins; removed ones get no special handling. Priorities are not applied while a boss is on the field |
 | chaseMinHealth | 0.5 | Do not chase the marauder below this share of health |
 | minSiegeMinutes | 6 | Earliest minute a siege may be abandoned |
