@@ -22,7 +22,7 @@ export function startPanel({ port, open, state, control, onError }) {
     if (request.headers.host !== host) { response.writeHead(403).end(); return; }
     if (request.method === 'POST') {
       // A page from another origin cannot send this header without a preflight, which is never granted.
-      const action = /^\/control\/(run|pause|stop|quit|lang-zh|lang-en)$/.exec(request.url)?.[1];
+      const action = /^\/control\/(run|pause|stop|quit|lang-zh|lang-en|build-[0-4]|gear-[0-4]-(?:head|weapon|offhand|mantle|boots|amulet|ring1|ring2)-(?:on|off|any|fire|frost|poison|lightning|guard|blades|spirits))$/.exec(request.url)?.[1];
       if (!action || request.headers['x-kdr'] !== '1') { response.writeHead(403).end(); return; }
       control(action);
       response.writeHead(204).end();

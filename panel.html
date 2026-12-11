@@ -28,6 +28,17 @@
   #tutorial { margin: 8px 0 0; color: #f2c75c; }
   ul { flex: 1; overflow-y: auto; margin: 0; padding: 6px 14px; list-style: none; }
   li { display: grid; grid-template-columns: 62px 1fr; padding: 4px 0; border-bottom: 1px solid #24202a; }
+  #tabs { display: flex; gap: 6px; margin-top: 8px; }
+  #tabs button, #gear button { width: auto; height: auto; padding: 2px 10px; font: inherit; font-size: 12px; }
+  #gear { flex: 1; overflow-y: auto; padding: 6px 14px; }
+  #gear .sets { display: flex; align-items: center; gap: 6px; padding: 8px 0; border-bottom: 1px solid #24202a; }
+  #gear section { padding: 8px 0; border-bottom: 1px solid #24202a; }
+  #gear .head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  #gear .head b { flex: none; width: 52px; color: #f2c75c; }
+  #gear .head span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #gear .schools { display: flex; flex-wrap: wrap; gap: 4px; }
+  #gear button:disabled { opacity: .35; cursor: default; }
+  [hidden] { display: none !important; }
   li time { color: #77707f; font-size: 12px; line-height: 21px; font-variant-numeric: tabular-nums; }
 </style>
 </head>
@@ -46,15 +57,20 @@
   <div id="status"><b></b><span></span></div>
   <dl id="stats"></dl>
   <p id="tutorial" hidden></p>
+  <div id="tabs">
+    <button data-tab="log" aria-pressed="true">紀錄</button>
+    <button data-tab="gear" aria-pressed="false">裝備</button>
+  </div>
 </header>
 <ul id="log"></ul>
+<div id="gear" hidden></div>
 <script>
   const list = document.getElementById('log');
   const stats = document.getElementById('stats');
   new EventSource('/alive'); // tells the bot this window is open
   const TEXT = {
-    zh: { run: '開始', pause: '暫停', stop: '停止', quit: '結束 bot', aim: '瞄準：', tutorial: '教學中：', gone: 'bot 已停止', other: 'EN', switch: 'Switch to English', html: 'zh-Hant' },
-    en: { run: 'Start', pause: 'Pause', stop: 'Stop', quit: 'Quit bot', aim: 'Aim: ', tutorial: 'Tutorial: ', gone: 'bot stopped', other: '中', switch: '切換成繁體中文', html: 'en' },
+    zh: { run: '開始', pause: '暫停', stop: '停止', quit: '結束 bot', aim: '瞄準：', tutorial: '教學中：', gone: 'bot 已停止', other: 'EN', switch: 'Switch to English', html: 'zh-Hant', log: '紀錄', gear: '裝備', sets: '裝備組', pending: '本場結束後切換', on: '可換裝', off: '不可換裝', empty: '空', any: '不限', places: { head: '頭部', weapon: '武器', offhand: '副手', mantle: '披風', boots: '靴子', amulet: '護符', ring1: '戒指 1', ring2: '戒指 2' }, schools: { fire: '火焰', frost: '冰霜', poison: '毒', lightning: '雷電', guard: '守衛', blades: '利刃', spirits: '靈體' } },
+    en: { run: 'Start', pause: 'Pause', stop: 'Stop', quit: 'Quit bot', aim: 'Aim: ', tutorial: 'Tutorial: ', gone: 'bot stopped', other: '中', switch: '切換成繁體中文', html: 'en', log: 'Log', gear: 'Gear', sets: 'Set', pending: 'switches after this siege', on: 'May change', off: 'Locked', empty: 'empty', any: 'Any', places: { head: 'Head', weapon: 'Weapon', offhand: 'Off-hand', mantle: 'Mantle', boots: 'Boots', amulet: 'Amulet', ring1: 'Ring 1', ring2: 'Ring 2' }, schools: { fire: 'Fire', frost: 'Frost', poison: 'Poison', lightning: 'Lightning', guard: 'Guard', blades: 'Blades', spirits: 'Spirits' } },
   };
   let text = TEXT.zh;
   const langButton = document.getElementById('lang');
@@ -67,7 +83,44 @@
     langButton.textContent = text.other;
     langButton.title = text.switch;
   };
-  let shown = '';
+  let shown = '', drawn = '';
+  const panel = document.getElementById('gear');
+  const tabs = [...document.querySelectorAll('button[data-tab]')];
+  for (const tab of tabs) tab.addEventListener('click', () => {
+    list.hidden = tab.dataset.tab !== 'log';
+    panel.hidden = tab.dataset.tab !== 'gear';
+    for (const other of tabs) other.setAttribute('aria-pressed', other === tab);
+  });
+  const make = (tag, textContent, props) => Object.assign(document.createElement(tag), { textContent, ...props });
+  // Redrawn only when something on it changed, so a click is not lost under the pointer.
+  const drawGear = ({ active, wanted, builds }) => {
+    const shownSet = wanted ?? active, places = builds[shownSet] ?? builds[active];
+    const key = JSON.stringify([active, wanted, builds, text.html]);
+    if (key === drawn) return;
+    drawn = key;
+    const choice = (label, action, pressed, disabled = false) => {
+      const button = make('button', label, { disabled });
+      button.setAttribute('aria-pressed', pressed);
+      button.addEventListener('click', async () => {
+        if ((await send(action))?.ok) refreshGear();
+      });
+      return button;
+    };
+    const sets = make('div', '', { className: 'sets' });
+    sets.append(make('span', text.sets), ...builds.map((_, i) => choice(String(i + 1), `build-${i}`, i === shownSet)));
+    if (wanted !== null && wanted !== active) sets.append(make('small', text.pending));
+    panel.replaceChildren(sets, ...places.map(({ place, on, school, item }) => {
+      const box = document.createElement('section'), head = make('div', '', { className: 'head' }), schools = make('div', '', { className: 'schools' });
+      const name = item ? `${item.name}${item.school ? `（${text.schools[item.school] ?? item.school}）` : ''}` : text.empty;
+      head.append(make('b', text.places[place]), make('span', name, { title: name }), choice(on ? text.on : text.off, `gear-${shownSet}-${place}-${on ? 'off' : 'on'}`, on));
+      schools.append(...['', ...Object.keys(text.schools)].map(id => choice(id ? text.schools[id] : text.any, `gear-${shownSet}-${place}-${id || 'any'}`, school === id, !on)));
+      box.append(head, schools);
+      return box;
+    }));
+  };
+  const refreshGear = async () => {
+    try { drawGear((await (await fetch('/state')).json()).gear); } catch { /* the next refresh draws it */ }
+  };
   const buttons = [...document.querySelectorAll('button[data-action]')];
   const mark = mode => buttons.forEach(b => b.setAttribute('aria-pressed', b.dataset.action === mode));
   for (const button of buttons) button.addEventListener('click', async () => {
@@ -80,6 +133,8 @@
       document.getElementById('meta').textContent = state.version;
       mark(state.mode);
       translate(state.lang);
+      for (const tab of tabs) tab.textContent = text[tab.dataset.tab];
+      drawGear(state.gear);
       document.querySelector('#status b').textContent = state.status;
       document.querySelector('#status span').textContent = `${text.aim}${state.aim}`;
       stats.replaceChildren(...state.stats.map(([label, value]) => {

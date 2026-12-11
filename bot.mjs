@@ -8,9 +8,9 @@ import { attach } from './launch.mjs';
 import { installHook } from './hook.mjs';
 import { startPanel, openWindow } from './panel.mjs';
 import { chooseStage, shouldRetreat } from './strategy.mjs';
-import { lang, t } from './i18n.mjs';
+import { lang, t, short } from './i18n.mjs';
 
-export const VERSION = '1.5.0';
+export const VERSION = '1.6.0';
 const here = import.meta.dirname;
 const path = name => join(here, name);
 // Chosen with the window's language button and remembered beside the program.
@@ -38,7 +38,18 @@ config.kingdomOrder = JSON.parse(readFileSync(path('kingdom-order.json'), 'utf8'
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 mkdirSync(path('logs'), { recursive: true });
 const recent = [];
-let activity = () => t('啟動中', 'Starting'), stageText = '-', last = null;
+let activity = () => t('啟動中', 'Starting'), stageText = '-', last = null, worn = null, wanted = null;
+// What each place of each equipment set may wear, chosen in the window and remembered beside the program.
+const PLACES = ['head', 'weapon', 'offhand', 'mantle', 'boots', 'amulet', 'ring1', 'ring2'];
+const places = saved => Object.fromEntries(PLACES.map(place => [place, { on: saved?.[place]?.on !== false, school: String(saved?.[place]?.school ?? '') }]));
+const gear = [];
+// The rules of one set, made free if it has none yet.
+const rules = i => (gear[i] ??= places());
+try {
+  const saved = JSON.parse(readFileSync(path('gear.json'), 'utf8'));
+  // A file from before the sets were told apart holds for each of them.
+  for (let i = 0; i < 5; i++) gear[i] = places(Array.isArray(saved) ? saved[i] : saved);
+} catch { /* every place free until chosen */ }
 const log = text => {
   const line = `${new Date().toLocaleString('sv')} ${text}`;
   recent.push(line);
@@ -87,6 +98,13 @@ const control = action => {
     lang.en = action === 'lang-en';
     return writeFileSync(path('lang'), lang.en ? 'en' : 'zh');
   }
+  if (action.startsWith('build-')) { wanted = Number(action.slice(6)); return; }
+  if (action.startsWith('gear-')) {
+    const [, build, place, choice] = action.split('-'), set = rules(Number(build));
+    if (choice === 'on' || choice === 'off') set[place].on = choice === 'on';
+    else set[place].school = choice === 'any' ? '' : choice;
+    return writeFileSync(path('gear.json'), JSON.stringify(Array.from({ length: 5 }, (_, i) => rules(i))));
+  }
   if (action === 'quit') { writeFileSync(path('stop'), ''); return log(t('結束 bot', 'Quitting the bot')); }
   if (action === 'run' && racing) return log(t('王中之王進行中，bot 不接手', 'King of Kings is on; the bot stays out'));
   if (action === mode) return;
@@ -103,12 +121,16 @@ if (config.panel) {
       mode,
       lang: lang.en ? 'en' : 'zh',
       lines: recent,
+      gear: {
+        active: worn?.active ?? 0,
+        wanted,
+        builds: (worn?.builds ?? [{}]).map((items, i) => PLACES.map(place => ({ place, ...rules(i)[place], item: items[place] ?? null }))),
+      },
       status: activity(),
       aim: !config.autoAim ? t('手動', 'manual') : last?.battle ? last.stat.target ?? '-' : '-',
       stats: [[t('關卡', 'Stage'), stageText],
-        [t('金幣', 'Gold'), last?.gold ?? '-'], [t('傷害', 'Damage'), last?.damage ?? '-'], [t('堅韌', 'Toughness'), last?.toughness ?? '-'],
-        [t('生命', 'HP'), last?.battle ? Math.round(last.hp) : '-'], [t('速度', 'Speed'), t(`${config.gameSpeed} 倍`, `${config.gameSpeed}x`)], [t('背包', 'Bag'), last ? t(`${last.items} 件`, `${last.items} items`) : '-'],
-        [t('模擬', 'Sims'), config.simulate === false ? t('已關閉', 'off') : last?.sims ? t(`剩 ${last.sims} 組`, `${last.sims} left`) : t('無', 'none')]],
+        [t('金幣', 'Gold'), last ? short(last.gold) : '-'], [t('傷害', 'Damage'), last ? short(last.damage) : '-'], [t('堅韌', 'Toughness'), last ? short(last.toughness) : '-'],
+        [t('生命', 'HP'), last?.battle ? short(last.hp) : '-'], [t('速度', 'Speed'), t(`${config.gameSpeed} 倍`, `${config.gameSpeed}x`)], [t('背包', 'Bag'), last ? t(`${last.items} 件`, `${last.items} items`) : '-']],
       tutorial: tutorial ? t(...LESSONS[tutorial]) : null,
     }),
   });
@@ -116,10 +138,24 @@ if (config.panel) {
 
 const game = await attach({ onRestart: () => log(t('遊戲已開但沒有除錯埠，關閉後重新開啟', 'The game is open without a debug port; closing and reopening it')) });
 game.onClose(() => { log(t('遊戲關閉，bot 停止', 'Game closed, bot stopping')); rmSync(path('bot.pid'), { force: true }); process.exit(0); });
-if ((await installHook(game)).usedBackup) log(t('遊戲已沒有內建瞄準函式，改用 backup\\aim 的備份', 'The game no longer has its aim function; using the copy in backup\\aim'));
-await game.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-await game.evaluate(`window.__kdrEn = ${lang.en}`);
-await game.evaluate(`${readFileSync(path('inpage.js'), 'utf8').trim()}(${JSON.stringify(config)})`);
+// The last few errors of the game page, written beside a stuck screen to tell why it stopped.
+const pageErrors = [];
+const noteError = text => { pageErrors.push(String(text).split('\n').slice(0, 3).join(' ').slice(0, 300)); if (pageErrors.length > 5) pageErrors.shift(); };
+game.on('Runtime.exceptionThrown', ({ exceptionDetails: e }) => noteError(e.exception?.description || e.text));
+game.on('Runtime.consoleAPICalled', e => { if (e.type === 'error') noteError(e.args.map(x => x.description ?? x.value).join(' ')); });
+await game.send('Runtime.enable');
+
+// Hooks the game page and starts the in-page driver; again after the page has been reloaded.
+let hooked = false;
+async function setup() {
+  await game.send('Debugger.disable'); // enabling afresh lists the page's scripts again
+  if ((await installHook(game)).usedBackup) log(t('遊戲已沒有內建瞄準函式，改用 backup\\aim 的備份', 'The game no longer has its aim function; using the copy in backup\\aim'));
+  await game.send('Emulation.setFocusEmulationEnabled', { enabled: !racing });
+  await game.evaluate(`window.__kdrEn = ${lang.en}, window.__kdrPaused = ${mode !== 'run'}, window.__kdrGear = ${JSON.stringify(gear)}`);
+  await game.evaluate(`${readFileSync(path('inpage.js'), 'utf8').trim()}(${JSON.stringify(config)})`);
+  hooked = true;
+}
+await setup();
 
 // Closing the console window must not leave the in-game driver playing on its own.
 for (const signal of ['SIGINT', 'SIGHUP', 'SIGBREAK']) {
@@ -142,14 +178,18 @@ const captured = () => game.evaluate(`!!window.__kdr`);
 const DISMISS = ['letter-take', 'chest-pick', 'result-continue', 'close-results', 'cards-continue', 'close-cards', 'close-card', 'close-modal']
   .map(act => `[data-act=${act}]`).concat('.cw-comic-skip').join(',');
 
-// King of Kings: stop everything and only name the card to take, in this window.
+// King of Kings: stop everything and only name the card to take, in this window. With raceAim the
+// in-page driver still aims and throws.
 async function watchRace() {
   try {
     // The in-page driver also learns of a language switch here.
-    const now = await game.evaluate(`window.__kdrEn = ${lang.en}, __kdrApi.race(${mode !== 'stop'})`);
+    const now = await game.evaluate(`window.__kdrEn = ${lang.en}, window.__kdrGear = ${JSON.stringify(gear)}, window.__kdrWant = ${wanted}, __kdrApi.race(${mode !== 'stop'})`);
+    worn = now.gear ?? worn;
+    // Done, or no such set: the request is dropped, so a later switch made in the game stays.
+    if (wanted !== null && worn && (worn.active === wanted || wanted >= worn.builds.length)) wanted = null;
     if (now.racing !== racing) {
       racing = now.racing;
-      if (racing) { mode = 'stop'; activity = () => t('王中之王：只提示選卡', 'King of Kings: card hints only'); log(t('偵測到王中之王：bot 停手，只在「眾神之禮」提示', 'King of Kings found: the bot stops and only advises on Gifts of the Gods')); }
+      if (racing) { mode = 'stop'; activity = config.raceAim === true ? () => t('王中之王：自動瞄準＋選卡提示', 'King of Kings: auto aim and card hints') : () => t('王中之王：只提示選卡', 'King of Kings: card hints only'); log(config.raceAim === true ? t('偵測到王中之王：bot 只自動瞄準投擲，並在「眾神之禮」提示', 'King of Kings found: the bot only aims and throws, and advises on Gifts of the Gods') : t('偵測到王中之王：bot 停手，只在「眾神之禮」提示', 'King of Kings found: the bot stops and only advises on Gifts of the Gods')); }
       else { activity = () => t('已停止', 'Stopped'); log(t('王中之王結束，按開始恢復自動遊玩', 'King of Kings is over; press start to resume')); }
       await applyMode(); // the in-page driver lets go at once, not on the main loop's next round
       // Normal focus behaviour (a pause when the window is left) stays with the player during a race.
@@ -161,18 +201,46 @@ async function watchRace() {
   setTimeout(watchRace, 300);
 }
 
-// Evidence for an unexpected screen: its buttons and a picture, kept in logs\.
+// Evidence for an unexpected screen: its buttons, state, errors and a picture, kept in logs\. Only the
+// first failure of a spell is reported. A screen still stuck at the third is reloaded, unless the player
+// has the game.
+let stuck = 0;
 async function reportStuck() {
-  const buttons = await game.evaluate(`JSON.stringify([...document.querySelectorAll('[data-act]')].filter(e=>e.offsetParent).map(e=>e.dataset.act).slice(0,30))`);
-  const { data } = await game.send('Page.captureScreenshot', { format: 'png' });
-  const shot = `logs/stuck-${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
-  writeFileSync(path(shot), Buffer.from(data, 'base64'));
-  log(t(`畫面卡住，截圖 ${shot}，按鈕 ${buttons}`, `Screen stuck, picture ${shot}, buttons ${buttons}`));
+  if (++stuck === 1) {
+    const buttons = await game.evaluate(`JSON.stringify([...document.querySelectorAll('[data-act]')].filter(e=>e.offsetParent).map(e=>e.dataset.act).slice(0,30))`);
+    const state = await game.evaluate(`JSON.stringify((() => {
+      const view = window.__kdr?.view, middle = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      return { page: document.visibilityState, loop: view?.loop?.running, siege: view?.sim?.state, time: view?.sim?.time, hp: view?.sim?.hp,
+        top: middle && middle.tagName + '.' + middle.className, body: [...document.body.querySelectorAll(':scope > *, :scope > * > *')].filter(e => e.getClientRects().length).map(e => e.id || e.className).filter(Boolean).slice(0, 20) };
+    })())`);
+    const { data } = await game.send('Page.captureScreenshot', { format: 'png' });
+    const shot = `logs/stuck-${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
+    writeFileSync(path(shot), Buffer.from(data, 'base64'));
+    log(t(`畫面卡住，截圖 ${shot}，按鈕 ${buttons}`, `Screen stuck, picture ${shot}, buttons ${buttons}`));
+    log(t(`卡住時狀態 ${state}`, `State while stuck ${state}`));
+    if (pageErrors.length) log(t(`遊戲錯誤 ${pageErrors.join(' | ')}`, `Game errors ${pageErrors.join(' | ')}`));
+  }
+  // While the player has the game the count starts over, so the next spell is reported again.
+  if (halted() || racing) { if (stuck >= 3) stuck = 0; } else if (stuck >= 3) await reloadGame();
+}
+
+// The last way out of a frozen screen. The siege under way is lost.
+async function reloadGame() {
+  log(t('連續卡住 3 次，重新載入遊戲畫面', 'Stuck three times in a row, reloading the game page'));
+  stuck = 0;
+  hooked = false;
+  pageErrors.length = 0;
+  await game.send('Page.reload');
+  for (let i = 0; i < 30; i++) {
+    await sleep(1000);
+    try { if (await game.evaluate(`document.readyState === 'complete' && !!document.querySelector('[data-act]')`)) break; } catch { /* still loading */ }
+  }
+  await setup();
 }
 
 async function toArmory() {
   for (let i = 0; i < 20; i++) {
-    if (await game.evaluate(`!!document.querySelector('[data-act=start]')?.offsetParent && !document.querySelector(${JSON.stringify(DISMISS)})?.offsetParent`)) return true;
+    if (await game.evaluate(`!!document.querySelector('[data-act=start]')?.offsetParent && !document.querySelector(${JSON.stringify(DISMISS)})?.offsetParent`)) { stuck = 0; return true; }
     // The tutorial holds the player on the Kingdom page until the highlighted building is bought.
     if (!await click(DISMISS)) {
       if (await click('.kd-node.is-step')) { log(t('新手教學：購買高亮的王國建築', 'Tutorial: buying the highlighted Kingdom building')); await sleep(1500); }
@@ -210,11 +278,11 @@ async function manage() {
     const answer = await api('kingdomNext()'), next = answer.next;
     ({ floor, deferred } = answer);
     if (!next) { built = true; break; }
-    if (next.cost > free) { log(t(`王國存錢中：下一個 ${next.name} Lv${next.level} 要 ${next.cost} 金，目前可用 ${Math.floor(free)}`, `Kingdom saving up: ${next.name} Lv${next.level} costs ${next.cost} gold, ${Math.floor(free)} free`)); break; }
+    if (next.cost > free) { log(t(`王國存錢中：下一個 ${next.name} Lv${next.level} 要 ${short(next.cost)} 金，目前可用 ${short(free)}`, `Kingdom saving up: ${next.name} Lv${next.level} costs ${short(next.cost)} gold, ${short(free)} free`)); break; }
     const result = await api(`buyKingdom(${JSON.stringify(next.id)})`);
     if (!result.ok) { log(t(`王國升級失敗：${result.message}`, `Kingdom upgrade failed: ${result.message}`)); break; }
     free -= next.cost;
-    log(t(`王國升級 ${next.name} Lv${next.level}，${next.cost} 金`, `Kingdom upgrade ${next.name} Lv${next.level}, ${next.cost} gold`));
+    log(t(`王國升級 ${next.name} Lv${next.level}，${short(next.cost)} 金`, `Kingdom upgrade ${next.name} Lv${next.level}, ${short(next.cost)} gold`));
   }
 
   const extra = built || floor ? Math.max(0, free) : 0;
@@ -305,8 +373,8 @@ async function siege(step) {
   history.push(run);
   appendFileSync(historyFile, JSON.stringify(run) + '\n');
   const stat = lastStatus?.stat;
-  log(t(`第 ${step + 1} 關結束：${run.minutes} 分，+${gold} 金（${run.goldPerMinute}/分），${reason}`,
-    `Stage ${step + 1} over: ${run.minutes} min, +${gold} gold (${run.goldPerMinute}/min), ${reason}`)
+  log(t(`第 ${step + 1} 關結束：${run.minutes} 分，+${short(gold)} 金（${short(run.goldPerMinute)}/分），${reason}`,
+    `Stage ${step + 1} over: ${run.minutes} min, +${short(gold)} gold (${short(run.goldPerMinute)}/min), ${reason}`)
     + (stat ? t(`；優先怪瞄準 ${stat.priority}/${stat.aims}`, `; priority aim ${stat.priority}/${stat.aims}`) + (stat.errors ? t(`；錯誤 ${stat.errors} ${stat.lastError}`, `; errors ${stat.errors} ${stat.lastError}`) : '') : ''));
 }
 
@@ -316,6 +384,7 @@ if (await inBattle()) await endSiege();
 while (!existsSync(path('stop'))) {
   // One failed round must not end an unattended session.
   try {
+    if (!hooked) await setup(); // a reload that went wrong is tried again
     await applyMode();
     if (mode !== 'run') {
       if (!racing) activity = mode === 'pause' ? () => t('已暫停', 'Paused') : () => t('已停止', 'Stopped');

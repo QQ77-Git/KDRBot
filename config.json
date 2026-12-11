@@ -12,6 +12,7 @@
   "bossPriority": ["gargoyle", "candle_bearer", "marauder"],
   "panel": { "port": 8765, "open": true },
   "autoAim": true,
+  "raceAim": false,
   "reducedMotion": true,
   "autoDragon": true,
   "gameSpeed": 1,
@@ -23,9 +24,6 @@
   "forgeShare": 0.25,
   "gambleShare": 0.1,
   "forgeLegendary": true,
-  "simulate": true,
-  "simGapMinutes": 30,
-  "simRetryMinutes": 120,
   "marketMinGain": 0.03,
   "keepPerSlot": 3,
   "sellRarities": ["normal", "magic"]
