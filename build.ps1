@@ -6,8 +6,7 @@
 #>
 param([switch]$Release)
 $ErrorActionPreference = 'Stop'
-# -Release builds the exe to publish: no private aim backup inside, written to release\.
-$env:KDR_PUBLIC = if ($Release) { '1' } else { '' }
+# -Release builds the exe to publish, written to release\.
 $target = if ($Release) { Join-Path $PSScriptRoot 'release\KDRBot' } else { $PSScriptRoot }
 $out = Join-Path $PSScriptRoot 'build\out'
 New-Item -ItemType Directory -Force $out | Out-Null
@@ -52,7 +51,6 @@ node "$PSScriptRoot\build\build.mjs" fuse $exe
 if ($LASTEXITCODE) { throw 'fuse failed' }
 New-Item -ItemType Directory -Force $target | Out-Null
 Move-Item -LiteralPath $exe (Join-Path $target 'KDRBot.exe') -Force
-$env:KDR_PUBLIC = ''
 if ($Release) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'config.json') $target -Force
     # The download is the KDRBot folder with exactly these two files.

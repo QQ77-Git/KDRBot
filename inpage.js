@@ -707,11 +707,13 @@
   // With raceCards on, the bot takes the card itself, once per offer, by pressing the card as a player would.
   const autoPick = () => {
     const offer = raceView()?.attempt?.gifts?.offer, best = offer && bestCard(offer);
-    const key = offer && `${offer.index}:${offer.taken}`;
-    if (!best || window.__kdrPicked === key || !document.querySelector('.gc.is-choosing')) return;
+    if (!best || !document.querySelector('.gc.is-choosing')) return;
+    // A press the game did not take is tried again after a moment, up to three times for one offer.
+    const key = `${offer.index}:${offer.taken}`, done = window.__kdrPicked?.key === key ? window.__kdrPicked : null;
+    if (done && (done.n >= 3 || Date.now() - done.at < 1500)) return;
     const button = document.querySelector(`.gc-card[data-pick="${best.i}"]`);
     if (!button?.offsetParent || button.disabled) return;
-    window.__kdrPicked = key;
+    window.__kdrPicked = { key, at: Date.now(), n: (done?.n ?? 0) + 1 };
     button.click();
     window.__kdrPickNote = t(`自動選第 ${best.i + 1} 張（${best.card.id}，第 ${best.card.rank} 級）`, `Took card ${best.i + 1} (${best.card.id}, rank ${best.card.rank})`);
   };

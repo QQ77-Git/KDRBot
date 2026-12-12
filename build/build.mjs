@@ -34,8 +34,8 @@ if (process.argv[2] === 'fuse') {
   };
   // Code travels inside the exe. config.json stays outside; the kingdom order may be overridden by a copy beside it.
   const sealed = { 'inpage.js': 'inpage.js', 'panel.html': 'panel.html' };
-  // The aim backup is the game's own code: it may sit in a private build, never in a published one.
-  if (!process.env.KDR_PUBLIC) sealed['aim-backup.js'] = 'backup/aim/aim-backup.js';
+  // The aim the bot uses once the game no longer has its own; every build carries it when the file is there.
+  sealed['aim-backup.js'] = 'backup/aim/aim-backup.js';
   const settings = { 'kingdom-order.json': 'kingdom-order.json' };
   const pack = files => JSON.stringify(Object.fromEntries(Object.entries(files).filter(([, file]) => existsSync(join(root, file))).map(([key, file]) => [key, text(file)])));
   const prelude = `'use strict';

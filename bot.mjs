@@ -217,8 +217,8 @@ const captured = () => game.evaluate(`!!window.__kdr`);
 const DISMISS = ['letter-take', 'chest-pick', 'result-continue', 'close-results', 'cards-continue', 'close-cards', 'close-card', 'close-modal']
   .map(act => `[data-act=${act}]`).concat('.cw-comic-skip').join(',');
 
-// King of Kings: stop everything and only name the card to take, in this window. With raceAim the
-// in-page driver still aims and throws.
+// King of Kings: stop everything and only name the card to take, in this window. With raceAim or raceCards
+// the in-page driver still aims and throws, or takes the card.
 async function watchRace() {
   try {
     // The in-page driver also learns of a language switch here.
@@ -228,7 +228,16 @@ async function watchRace() {
     if (wanted !== null && worn && (worn.active === wanted || wanted >= worn.builds.length)) wanted = null;
     if (now.racing !== racing) {
       racing = now.racing;
-      if (racing) { mode = 'stop'; activity = config.raceAim === true ? () => t('王中之王：自動瞄準＋選卡提示', 'King of Kings: auto aim and card hints') : () => t('王中之王：只提示選卡', 'King of Kings: card hints only'); log(config.raceAim === true ? t('偵測到王中之王：bot 只自動瞄準投擲，並在「眾神之禮」提示', 'King of Kings found: the bot only aims and throws, and advises on Gifts of the Gods') : t('偵測到王中之王：bot 停手，只在「眾神之禮」提示', 'King of Kings found: the bot stops and only advises on Gifts of the Gods')); }
+      if (racing) {
+        mode = 'stop';
+        const aim = config.raceAim === true, cards = config.raceCards === true;
+        const [what, found] = aim && cards ? [['自動瞄準與選卡', 'auto aim and cards'], ['bot 只自動瞄準投擲並選卡', 'the bot only aims, throws and takes the cards']]
+          : aim ? [['自動瞄準＋選卡提示', 'auto aim and card hints'], ['bot 只自動瞄準投擲，並在「眾神之禮」提示', 'the bot only aims and throws, and advises on Gifts of the Gods']]
+            : cards ? [['自動選卡', 'automatic cards'], ['bot 停手，只自動選卡', 'the bot stops and only takes the cards']]
+              : [['只提示選卡', 'card hints only'], ['bot 停手，只在「眾神之禮」提示', 'the bot stops and only advises on Gifts of the Gods']];
+        activity = () => t(`王中之王：${what[0]}`, `King of Kings: ${what[1]}`);
+        log(t(`偵測到王中之王：${found[0]}`, `King of Kings found: ${found[1]}`));
+      }
       else { activity = () => t('已停止', 'Stopped'); log(t('王中之王結束，按開始恢復自動遊玩', 'King of Kings is over; press start to resume')); }
       await applyMode(); // the in-page driver lets go at once, not on the main loop's next round
       // Normal focus behaviour (a pause when the window is left) stays with the player during a race.
