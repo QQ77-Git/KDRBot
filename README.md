@@ -26,6 +26,7 @@ Created by QQ7 ❤️
 
 - 只開一個判斷視窗，有開始／暫停／停止／結束按鈕與每個決定的紀錄。
 - 按視窗 X 或電源鈕會結束 bot；放背景請最小化。
+- 視窗的「設定」分頁可即時更改常用設定（開關與數值），立即生效並寫回 `config.json`；有風險的項目（王中之王輔助、加速）旁附警告。
 - 遊戲在背景或最小化也能跑，不使用滑鼠鍵盤；bot 啟動的遊戲會靜音。
 
 ### 功能
@@ -39,7 +40,7 @@ Created by QQ7 ❤️
 | 領獎   | 離線金幣、寶庫、金幣堆、周目禮物、信件、名人堂碎片                                                                                                          |
 | 選關   | 每關取樣後刷金幣/分鐘最高的；每 6 場推最高關；龍之側廳開放後，每第 6 場圍攻自動進去打（`autoDragon` 可關）                                                                                                      |
 | 教學   | 讀遊戲自己的教學步驟並照做                                                                                                                      |
-| 王中之王 | 預設不代打（`raceAim` 開啟後只代為瞄準投擲）；bot 執行或暫停中擋下入口並提醒，按停止後自己進場，「眾神之禮」時在判斷視窗建議一張卡                                                                                    |
+| 王中之王 | 預設不代打（`raceAim` 開啟後只代為瞄準投擲）；bot 執行或暫停中擋下入口並提醒，按停止後自己進場，「眾神之禮」時在判斷視窗建議一張卡（`raceCards` 開啟後自動選） |
 
 ### 裝備分頁
 判斷視窗的「裝備」分頁，用點按設定 8 個部位，下次整備套用，不用重啟。
@@ -61,6 +62,7 @@ Created by QQ7 ❤️
 | ---------------- | ----------------------------------------- | ---------------------------------------------------------------------- |
 | autoAim          | true                                      | 讓 bot 自動遊玩。瞄準另外要遊戲設定（齒輪選單、暫停選單或 Tab）的「自動瞄準」開著才會進行；false = 自己打，bot 只管養成與開場 |
 | raceAim          | false                                     | 王中之王中用舊版瞄準投擲（比賽中也要先開遊戲的自動瞄準，Tab 切換）。用輔助打排行競賽可能違規、成績作廢或帳號受限                      |
+| raceCards        | false                                     | 王中之王「眾神之禮」自動選卡。目標是骷髏越多越好：依卡片效果排序，先加骷髏的 Tribute，再殺得更快更多的傷害類，然後才是擋傷與回血，最後是減半生命的 Glass Crown。同樣是用輔助打排行競賽，風險同 `raceAim` |
 | reducedMotion    | true                                      | 遊戲的「降低動態效果」：減少動畫與晃動。false = 一般。bot 會寫入遊戲設定                             |
 | autoDragon       | true                                      | 龍之側廳開放後，每第 6 場圍攻自動進去打。false = 不打                  |
 | gameSpeed        | 1                                         | 遊戲速度倍率，大於 1 才會加速。加速可能被檢測（聯賽可能標記）                                       |
@@ -109,6 +111,7 @@ To build it yourself (Node.js 22 or newer): `.\build.ps1`
 
 - One window opens with start / pause / stop / quit buttons and a log of every decision.
 - Closing the window or pressing the power button ends the bot; minimise it to keep it running.
+- The window's Settings tab changes the common settings (switches and numbers) at once and writes them to `config.json`; risky ones (King of Kings aids, speed-up) carry a warning.
 - The game keeps running in the background or minimised, without using your mouse or keyboard. A game started by the bot is muted.
 
 ### Features
@@ -122,7 +125,7 @@ To build it yourself (Node.js 22 or newer): `.\build.ps1`
 | Rewards | Offline gold, vault, gold piles, circle gift, letters, Hall of Fame shards |
 | Stages | Samples each stage, farms the best gold per minute, pushes the highest every 6th siege; once the dragon hall is open, every 6th siege goes there by itself (`autoDragon` turns this off) |
 | Tutorial | Reads the game's own tutorial step and follows it |
-| King of Kings | Not played by the bot by default (`raceAim` lets it aim and throw only); the entry is blocked with a reminder while it runs or is paused. Press stop and enter yourself; at "Gifts of the Gods" the window suggests a card |
+| King of Kings | Not played by the bot by default (`raceAim` lets it aim and throw only); the entry is blocked with a reminder while it runs or is paused. Press stop and enter yourself; at "Gifts of the Gods" the window suggests a card (`raceCards` takes it for you) |
 
 ### Gear tab
 The Gear tab of the window sets the 8 places with a click; the next preparation applies it, no restart needed.
@@ -144,6 +147,7 @@ Restart the bot to apply changes. `config.json` must sit beside `KDRBot.exe`; ed
 | --- | --- | --- |
 | autoAim | true | Let the bot play. Aiming also needs the game's Auto-aim setting (gear menu, pause menu or Tab) to be on; false = you fight, the bot only manages progress |
 | raceAim | false | Aim and throw in King of Kings with the older aim (the game's Auto-aim must also be on in the race, Tab toggles it). Playing a ranked race with an aid may break the rules, void scores or restrict your account |
+| raceCards | false | Take the card in King of Kings "Gifts of the Gods" by itself. The aim is the most skulls: cards are ranked by what they do, Tribute (more skulls) first, then the cards that kill faster or more, then defence, and last Glass Crown (half health). The same risk as `raceAim` |
 | reducedMotion | true | The game's reduced motion setting: fewer animations and shakes. false = normal. The bot writes it into the game settings |
 | autoDragon | true | Go into the dragon hall every 6th siege once it is open. false = never |
 | gameSpeed | 1 | Game speed multiplier; only values above 1 speed up. Speeding up may be detected (a league may flag you) |

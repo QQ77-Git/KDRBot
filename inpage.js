@@ -1,5 +1,6 @@
 // Runs inside the game page. __kdr (view, model, bot functions) comes from hook.mjs.
 (config => {
+  window.__kdrConfig = config; // the window changes settings here while the bot runs
   if (window.__kdrTimer) clearInterval(window.__kdrTimer);
   const stat = window.__kdrStat = { aims: 0, priority: 0, throws: 0, resumes: 0, errors: 0, lastError: '' };
   const onField = e => e.x >= 0 && e.x <= 960 && e.y >= 0 && e.y <= 540;
@@ -112,6 +113,7 @@
     if (!bot) return;
     // In a race only the loop is ever taken, and only for raceAim: no resume or ceremony click.
     if (isRace()) {
+      if (config.raceCards === true && Date.now() < window.__kdrRaceAimUntil) autoPick();
       const loop = bot.view?.loop;
       if (!raceAiming()) return release(loop);
       if (loop && loop.kdrDriver !== stat) attachLoop(bot, loop);
@@ -673,31 +675,45 @@
 
   // Gifts of the Gods: which of the offered cards to take. Higher is better.
   const GIFTS = {
-    might: [8, '傷害直接提高', 'more damage outright'], haste: [8, '出手更快，清怪更多', 'throws faster, clears more'], burst: [8.5, '爆炸帶走成群敵人', 'blasts take out packs'], bones: [8.5, '飛行骷髏貫穿整排敵人', 'flying skulls pierce whole rows'],
-    headsman: [7.5, '殺菁英順便清掉周圍', 'elite kills clear those around'], thirst: [7.5, '擊殺越多回血越多', 'more kills, more healing'], reach: [7, '一次打到更多敵人', 'hits more enemies at once'], crits: [6.5, '提高平均傷害', 'raises average damage'],
-    hex: [6.5, '殘血敵人直接死亡', 'finishes off wounded enemies'], vigor: [5.5, '生命上限增加，撐更久', 'more max HP, lasts longer'], bulwark: [5, '受傷減少，撐更久', 'less damage taken, lasts longer'], renewal: [5, '持續回血', 'steady healing'],
-    tribute: [5, '每次擊殺骷髏更多', 'more skulls per kill'], sack: [4, '多一個自動攻擊', 'one more automatic attack'], rage: [3.5, '要殘血才有高傷害', 'high damage only when wounded'], glass: [3, '傷害高但生命減半', 'big damage but half HP'],
+    might: ['傷害直接提高', 'more damage outright'], haste: ['出手更快，清怪更多', 'throws faster, clears more'], burst: ['爆炸帶走成群敵人', 'blasts take out packs'], bones: ['飛行骷髏貫穿整排敵人', 'flying skulls pierce whole rows'],
+    headsman: ['殺菁英順便清掉周圍', 'elite kills clear those around'], thirst: ['擊殺越多回血越多', 'more kills, more healing'], reach: ['一次打到更多敵人', 'hits more enemies at once'], crits: ['提高平均傷害', 'raises average damage'],
+    hex: ['殘血敵人直接死亡', 'finishes off wounded enemies'], vigor: ['生命上限增加，撐更久', 'more max HP, lasts longer'], bulwark: ['受傷減少，撐更久', 'less damage taken, lasts longer'], renewal: ['持續回血', 'steady healing'],
+    tribute: ['每次擊殺骷髏更多', 'more skulls per kill'], sack: ['多一個自動攻擊', 'one more automatic attack'], rage: ['要殘血才有高傷害', 'high damage only when wounded'], glass: ['傷害高但生命減半', 'big damage but half HP'],
   };
-  const SURVIVAL = ['thirst', 'vigor', 'bulwark', 'renewal'];
+  // Worth of each card at rank 1, 2 and 3, worked out from what the card does. The aim of King of Kings is the
+  // most skulls: Tribute adds 15% to every skull per rank, so it comes first. Then what kills faster or kills more
+  // per hit (Haste, Might, Headsman, Hex, Burst, Bone Storm, Crits); defence only keeps the king alive a little
+  // longer, so it follows. Glass Crown halves the health and ranks last. The first rank counts most.
+  const WEIGHTS = {
+    tribute: [10, 9.5, 9], haste: [7.5, 7, 6.5], might: [7, 6.5, 6], headsman: [7, 6.5, 6], hex: [7, 6.5, 6],
+    burst: [7, 6.5, 6], bones: [7, 6.5, 6], crits: [6.5, 6, 5.5], bulwark: [6.5, 6, 5.5], renewal: [6, 5.5, 5],
+    vigor: [6, 5.5, 5], thirst: [6, 5.5, 5], sack: [5, 5, 5.5], rage: [4.5, 4, 3.5], reach: [4.5, 4, 3.5],
+    glass: [2.5, 2, 1.5],
+  };
+  const bestCard = offer => offer.cards.map((card, i) => ({ i, card, value: WEIGHTS[card.id]?.[card.rank - 1] ?? 0 }))
+    .filter(x => !offer.taken.includes(x.i)).sort((x, y) => y.value - x.value)[0] ?? null;
   const raceHint = () => {
-    const view = raceView(), gifts = view?.attempt?.gifts, offer = gifts?.offer;
-    if (!offer) return null;
-    const health = view.sim.hp / view.sim.build.hp, low = health < 0.5;
-    const best = offer.cards.map((card, i) => {
-      let [value, zh, en] = GIFTS[card.id] ?? [0, '沒有資料的新卡', 'new card, nothing known'];
-      let why = t(zh, en);
-      if (card.id === 'tribute' && offer.index < 4) value = 8; // early skull bonus counts for the whole run
-      if (card.rank > 1) value += 0.5;
-      if (low && SURVIVAL.includes(card.id)) { value += 4; why = t(`血量偏低，${why}`, `low HP, ${why}`); }
-      if (low && card.id === 'glass') value -= 3;
-      const name = document.querySelector(`.gc-card[data-pick="${i}"] .gc-name`)?.textContent || card.id;
-      return { i, value, why, name, rank: card.rank };
-    }).filter(x => !offer.taken.includes(x.i)).sort((a, b) => b.value - a.value)[0];
+    const view = raceView(), offer = view?.attempt?.gifts?.offer;
+    const best = offer && bestCard(offer);
     if (!best) return null;
+    const [zh, en] = GIFTS[best.card.id] ?? ['沒有資料的新卡', 'new card, nothing known'], why = t(zh, en);
+    const name = document.querySelector(`.gc-card[data-pick="${best.i}"] .gc-name`)?.textContent || best.card.id;
+    const health = Math.round(view.sim.hp / view.sim.build.hp * 100);
     return {
       key: `${offer.index}:${offer.cards.map(c => c.id)}:${offer.taken}`,
-      text: t(`建議第 ${best.i + 1} 張「${best.name}」（第 ${best.rank} 級，血量 ${Math.round(health * 100)}%）：${best.why}`, `Take card ${best.i + 1} "${best.name}" (rank ${best.rank}, HP ${Math.round(health * 100)}%): ${best.why}`),
+      text: t(`建議第 ${best.i + 1} 張「${name}」（第 ${best.card.rank} 級，血量 ${health}%）：${why}`, `Take card ${best.i + 1} "${name}" (rank ${best.card.rank}, HP ${health}%): ${why}`),
     };
+  };
+  // With raceCards on, the bot takes the card itself, once per offer, by pressing the card as a player would.
+  const autoPick = () => {
+    const offer = raceView()?.attempt?.gifts?.offer, best = offer && bestCard(offer);
+    const key = offer && `${offer.index}:${offer.taken}`;
+    if (!best || window.__kdrPicked === key || !document.querySelector('.gc.is-choosing')) return;
+    const button = document.querySelector(`.gc-card[data-pick="${best.i}"]`);
+    if (!button?.offsetParent || button.disabled) return;
+    window.__kdrPicked = key;
+    button.click();
+    window.__kdrPickNote = t(`自動選第 ${best.i + 1} 張（${best.card.id}，第 ${best.card.rank} 級）`, `Took card ${best.i + 1} (${best.card.id}, rank ${best.card.rank})`);
   };
 
   // While the bot is running or paused, the ways into a race are closed so the two cannot mix.
@@ -732,7 +748,9 @@
         const item = itemIn(id);
         return [slot, item ? { name: item.name, school: schoolOf(item) } : null];
       }))) };
-      return { racing: racing(), hint: raceHint(), gear };
+      const picked = window.__kdrPickNote ?? null;
+      window.__kdrPickNote = null;
+      return { racing: racing(), hint: raceHint(), picked, gear };
     },
     racing,
     // Everything that costs nothing or improves the loadout. Runs only between sieges.

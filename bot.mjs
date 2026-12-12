@@ -93,7 +93,45 @@ let tutorial = null;
 let mode = 'run';
 let racing = false, hinted = '';
 const halted = () => mode !== 'run' || existsSync(path('stop'));
+// What the window's Settings tab may change while the bot runs: [key, kind, min, max, step, zh, en, warning zh, warning en].
+const SETTINGS = [
+  ['autoAim', 'toggle', 0, 0, 0, '自動遊玩', 'Bot plays'],
+  ['raceAim', 'toggle', 0, 0, 0, '王中之王：自動瞄準', 'King of Kings: aim', '用輔助打排行競賽，對其他玩家不公平，可能違規、成績作廢或帳號受限', 'Playing a ranked race with an aid is unfair to other players and may break the rules, void your score or restrict your account'],
+  ['raceCards', 'toggle', 0, 0, 0, '王中之王：自動選卡', 'King of Kings: pick cards', '同上：用輔助打排行競賽可能違規、成績作廢或帳號受限', 'Same as above: an aid in a ranked race may break the rules, void your score or restrict your account'],
+  ['autoDragon', 'toggle', 0, 0, 0, '自動打龍之側廳', 'Dragon hall by itself'],
+  ['reducedMotion', 'toggle', 0, 0, 0, '降低動態效果', 'Reduced motion'],
+  ['forgeLegendary', 'toggle', 0, 0, 0, '珍藏殿鍛造與升階', 'Hoard forging and rank-ups'],
+  ['gameSpeed', 'number', 1, 10, 0.5, '遊戲速度（倍）', 'Game speed (x)', '加速可能被檢測，進度快於遊玩時數，之後參加聯賽可能被標記', 'Speeding up may be detected: progress outruns play time, which may get you flagged in a league later'],
+  ['minSiegeMinutes', 'number', 1, 60, 1, '一場最短（分）', 'Shortest siege (min)'],
+  ['maxSiegeMinutes', 'number', 1, 120, 1, '一場最長（分）', 'Longest siege (min)'],
+  ['retreatRateRatio', 'number', 0, 1, 0.05, '撤退金幣速率比例', 'Retreat rate ratio'],
+  ['pushEvery', 'number', 1, 50, 1, '每幾場推最高關', 'Push the top stage every'],
+  ['forgeShare', 'number', 0, 1, 0.05, '鍛造基金比例', 'Forge fund share'],
+  ['gambleShare', 'number', 0, 1, 0.05, '賭裝基金比例', 'Gamble fund share'],
+  ['marketMinGain', 'number', 0, 1, 0.01, '市場最低提升', 'Market minimum gain'],
+  ['keepPerSlot', 'number', 1, 20, 1, '每部位保留件數', 'Kept per place'],
+  ['chaseMinHealth', 'number', 0, 1, 0.05, '低於此血量不追劫掠者', 'No marauder chase below HP'],
+];
+const SETTING_DEFAULTS = { autoDragon: true, reducedMotion: true, forgeLegendary: true };
+// Changes the running bot and the page at once, and the value in config.json without touching the rest of the file.
+function changeSetting(key, raw) {
+  const def = SETTINGS.find(setting => setting[0] === key);
+  if (!def) return;
+  const [, kind, min, max, step] = def;
+  let value = kind === 'toggle' ? raw === 'on' : Number(raw);
+  if (kind === 'toggle' ? raw !== 'on' && raw !== 'off' : !Number.isFinite(value) || value < min || value > max) return;
+  if (kind === 'number' && step >= 1) value = Math.round(value);
+  config[key] = value;
+  game.evaluate(`Object.assign(window.__kdrConfig ?? {}, ${JSON.stringify({ [key]: value })})`).catch(() => {});
+  try {
+    const file = path('config.json'), literal = JSON.stringify(value), pattern = new RegExp(`("${key}"\\s*:\\s*)(true|false|-?[\\d.]+)`);
+    const text = readFileSync(file, 'utf8');
+    writeFileSync(file, pattern.test(text) ? text.replace(pattern, (_, head) => head + literal) : text.replace('{', `{\n  "${key}": ${literal},`));
+  } catch (error) { log(t(`設定存不進 config.json：${error.message}`, `Could not save to config.json: ${error.message}`)); }
+  log(t(`設定 ${key} = ${value}`, `Setting ${key} = ${value}`));
+}
 const control = action => {
+  if (action.startsWith('set-')) { const [, key, raw] = action.split('-'); return changeSetting(key, raw); }
   if (action.startsWith('lang-')) {
     lang.en = action === 'lang-en';
     return writeFileSync(path('lang'), lang.en ? 'en' : 'zh');
@@ -120,6 +158,7 @@ if (config.panel) {
       version: VERSION,
       mode,
       lang: lang.en ? 'en' : 'zh',
+      settings: SETTINGS.map(([key, kind, min, max, step, zh, en, warnZh, warnEn]) => ({ key, kind, min, max, step, zh, en, warnZh, warnEn, value: config[key] ?? SETTING_DEFAULTS[key] ?? (kind === 'toggle' ? false : min) })),
       lines: recent,
       gear: {
         active: worn?.active ?? 0,
@@ -195,6 +234,7 @@ async function watchRace() {
       // Normal focus behaviour (a pause when the window is left) stays with the player during a race.
       await game.send('Emulation.setFocusEmulationEnabled', { enabled: !racing });
     }
+    if (now.picked) log(now.picked);
     if (racing && now.hint && now.hint.key !== hinted) { const { text } = now.hint; activity = () => text; log(text); }
     hinted = now.hint?.key ?? '';
   } catch { /* page busy or reloading */ }
