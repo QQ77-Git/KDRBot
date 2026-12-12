@@ -54,10 +54,13 @@
   // Its own switch: a race forces stop mode, so __kdrPaused cannot tell. It lapses when the bot stops
   // polling, so a quit or dead bot lets go.
   const raceAiming = () => config.raceAim === true && isRace() && Date.now() < window.__kdrRaceAimUntil;
+  // The game's own auto-aim setting is the player's switch: the bot aims only while it is on, and then with
+  // the older, faster aim in place of the game's own step.
+  const taking = () => (driving() || raceAiming()) && !!window.__kdr?.view?.auto?.on;
   const lockAim = sim => {
     if (sim.kdrLocked) return;
     const setAim = sim.setAim.bind(sim);
-    sim.setAim = (x, y) => { if (window.__kdrActing || !(driving() || raceAiming())) setAim(x, y); };
+    sim.setAim = (x, y) => { if (window.__kdrActing || !taking()) setAim(x, y); };
     sim.kdrLocked = true;
   };
 
@@ -90,7 +93,13 @@
       const sim = bot.view.sim;
       if (sim !== last) { last = sim; nextAct = 0; }
       lockAim(sim);
-      if ((driving() || raceAiming()) && sim.state === 'running' && sim.time >= nextAct) { nextAct = sim.time + 0.1; act(bot, sim); }
+      const auto = bot.view.auto;
+      if (auto) {
+        auto.kdrStep ??= auto.step;
+        auto.step = taking() ? () => {} : auto.kdrStep;
+      }
+      if (taking() && sim.state === 'running' && sim.time >= nextAct) { nextAct = sim.time + 0.1; act(bot, sim); }
+      else if (driving() && !isRace() && !taking()) stat.target = t('手動（遊戲的自動瞄準未開）', 'manual (the game\'s auto-aim is off)');
       return loop.kdrStep(dt);
     };
     loop.speed = () => config.gameSpeed > 1 && !window.__kdrPaused && !isRace() ? config.gameSpeed : loop.kdrSpeed();

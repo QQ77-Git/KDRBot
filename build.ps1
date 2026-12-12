@@ -2,7 +2,7 @@
 .SYNOPSIS
     Build KDRBot.exe from the sources. Needs Node.js 22 or newer; downloads nothing.
 .NOTES
-    KDRBot 1.6.0 - Created by QQ7 ❤️
+    KDRBot 1.7.0 - Created by QQ7 ❤️
 #>
 param([switch]$Release)
 $ErrorActionPreference = 'Stop'

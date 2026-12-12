@@ -10,7 +10,7 @@ import { startPanel, openWindow } from './panel.mjs';
 import { chooseStage, shouldRetreat } from './strategy.mjs';
 import { lang, t, short } from './i18n.mjs';
 
-export const VERSION = '1.6.0';
+export const VERSION = '1.7.0';
 const here = import.meta.dirname;
 const path = name => join(here, name);
 // Chosen with the window's language button and remembered beside the program.
@@ -149,7 +149,7 @@ await game.send('Runtime.enable');
 let hooked = false;
 async function setup() {
   await game.send('Debugger.disable'); // enabling afresh lists the page's scripts again
-  if ((await installHook(game)).usedBackup) log(t('遊戲已沒有內建瞄準函式，改用 backup\\aim 的備份', 'The game no longer has its aim function; using the copy in backup\\aim'));
+  if ((await installHook(game)).usedBackup) log(t('自動瞄準切換為舊版瞄準，速度更快', 'Auto-aim switched to the older aim, which is faster'));
   await game.send('Emulation.setFocusEmulationEnabled', { enabled: !racing });
   await game.evaluate(`window.__kdrEn = ${lang.en}, window.__kdrPaused = ${mode !== 'run'}, window.__kdrGear = ${JSON.stringify(gear)}`);
   await game.evaluate(`${readFileSync(path('inpage.js'), 'utf8').trim()}(${JSON.stringify(config)})`);

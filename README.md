@@ -31,7 +31,7 @@ Created by QQ7 ❤️
 ### 功能
 | 項目   | 做法                                                                                                                                 |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 戰鬥   | 自動瞄準與投擲，加上怪物優先順序；自動遊玩時滑鼠不影響瞄準 |
+| 戰鬥   | 遊戲設定的「自動瞄準」開啟時，bot 用舊版較快的瞄準與投擲，加上怪物優先順序；自動遊玩時滑鼠不影響瞄準；設定關閉時 bot 不瞄準 |
 | 王國升級 | 照 `kingdom-order.json` 的順序；戰力增加量比不上鍛造的節點先讓給鍛造；王國全升滿後，閒置金幣全給鍛造，鍛造到上限再給賭裝 |
 | 裝備   | 依傷害（權重 2 倍）、堅韌、金幣加成換裝；鍛造（挑每金幣戰力最高的部位）、賭裝（最弱部位優先）、販賣；珍藏殿鍛造與升階（依每碎片實際提升的戰力挑選，備用傳奇升階後能贏過身上裝備就升並換上），拿到新傳奇會進珍藏殿看一次；換裝一律看遊戲戰力，流派 3／5 件與湊齊的套裝會連同其他部位整組試配 |
 | 市場   | 評分提升 3% 以上，且每金幣傷害達下一級 Royal Armament 的一半才買                                                                                         |
@@ -59,8 +59,8 @@ Created by QQ7 ❤️
 
 | 鍵                | 預設                                        | 說明                                                                     |
 | ---------------- | ----------------------------------------- | ---------------------------------------------------------------------- |
-| autoAim          | true                                      | 自動戰鬥。false = 自己打，bot 只管養成與開場                                           |
-| raceAim          | false                                     | 王中之王中自動瞄準投擲。用輔助打排行競賽可能違規、成績作廢或帳號受限                      |
+| autoAim          | true                                      | 讓 bot 自動遊玩。瞄準另外要遊戲設定（齒輪選單、暫停選單或 Tab）的「自動瞄準」開著才會進行；false = 自己打，bot 只管養成與開場 |
+| raceAim          | false                                     | 王中之王中用舊版瞄準投擲（比賽中也要先開遊戲的自動瞄準，Tab 切換）。用輔助打排行競賽可能違規、成績作廢或帳號受限                      |
 | reducedMotion    | true                                      | 遊戲的「降低動態效果」：減少動畫與晃動。false = 一般。bot 會寫入遊戲設定                             |
 | autoDragon       | true                                      | 龍之側廳開放後，每第 6 場圍攻自動進去打。false = 不打                  |
 | gameSpeed        | 1                                         | 遊戲速度倍率，大於 1 才會加速。加速可能被檢測（聯賽可能標記）                                       |
@@ -114,7 +114,7 @@ To build it yourself (Node.js 22 or newer): `.\build.ps1`
 ### Features
 | Area | Behaviour |
 | --- | --- |
-| Combat | Automatic aiming and throwing plus monster priorities; your mouse does not move the aim while the bot plays |
+| Combat | While the game's Auto-aim setting is on, the bot aims and throws with the older, faster aim plus monster priorities; your mouse does not move the aim while the bot plays; with the setting off the bot does not aim |
 | Kingdom | Order from `kingdom-order.json`; a node that adds less power per gold than forging gives way to the Forge; once the Kingdom is complete, idle gold goes to the Forge, and to gambling when the Forge is at its limit |
 | Gear | Equips by damage (weighted twice), toughness and gold bonus; forges the place with the most power per gold, gambles for the weakest slot first, sells; forges and ranks up Hoard items (picked by real power gained per shard; a spare legendary is ranked up and worn when that beats the equipped one), visits the Hoard after getting a new one; every choice goes by the game's power rating, and 3- or 5-piece schools and completed sets are also tried as whole loadouts with the other places refitted |
 | Market | Buys at 3% or better, if damage per gold is at least half that of the next Royal Armament level |
@@ -142,8 +142,8 @@ Restart the bot to apply changes. `config.json` must sit beside `KDRBot.exe`; ed
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| autoAim | true | Fight automatically. false = you fight, the bot only manages progress |
-| raceAim | false | Aim and throw in King of Kings. Playing a ranked race with an aid may break the rules, void scores or restrict your account |
+| autoAim | true | Let the bot play. Aiming also needs the game's Auto-aim setting (gear menu, pause menu or Tab) to be on; false = you fight, the bot only manages progress |
+| raceAim | false | Aim and throw in King of Kings with the older aim (the game's Auto-aim must also be on in the race, Tab toggles it). Playing a ranked race with an aid may break the rules, void scores or restrict your account |
 | reducedMotion | true | The game's reduced motion setting: fewer animations and shakes. false = normal. The bot writes it into the game settings |
 | autoDragon | true | Go into the dragon hall every 6th siege once it is open. false = never |
 | gameSpeed | 1 | Game speed multiplier; only values above 1 speed up. Speeding up may be detected (a league may flag you) |
