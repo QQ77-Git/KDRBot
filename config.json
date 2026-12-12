@@ -13,6 +13,7 @@
   "panel": { "port": 8765, "open": true },
   "autoAim": true,
   "raceAim": false,
+  "raceCards": false,
   "reducedMotion": true,
   "autoDragon": true,
   "gameSpeed": 1,
